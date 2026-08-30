@@ -149,21 +149,180 @@ python compare.py
 ```
 
 It tabulates every chain that was run against the current dataset and overlays
-their median fits. A real run, order-3 data fit at orders 1 through 5:
+their median fits. It reads each chain's stored prior bounds out of the `.h5`
+file, so it works no matter what `priors.py` says by the time you run it.
+
+---
+
+## 6. Reading the results
+
+Answer three questions in order. Skipping ahead wastes your time.
+
+### a. Did the chain converge?
+
+`summary_fitN.txt` reports `tau` per parameter and checks `N > 50 x tau`.
+Anything stamped `NOT CONVERGED` is a number you have not earned yet — raise
+`n_steps` and re-run (it resumes). `compare.py` marks such rows `NO` in the
+`conv` column and warns at the bottom.
+
+Then look at `trace_fitN.png`. Walkers should look like a fuzzy band of
+constant width after the dashed burn-in line. A slow drift, or a walker stuck
+off on its own, means the chain has not mixed no matter what `tau` says.
+
+### b. Does the model fit at all?
+
+`chi2/dof` should sit near 1. Well above 1 means the model cannot reach the
+data given the quoted error bars (underfitting). Well below 1 means you are
+fitting the noise, or the errors are overstated.
+
+Then look at `posterior_fitN.png`. If the true curve leaves the band of
+posterior draws anywhere, that order cannot represent the truth — no summary
+statistic makes that acceptable.
+
+### c. Which order should you believe?
+
+This is the part where **the number of parameters has to be paid for**, and
+`compare.py` gives you two independent ways of charging for it.
+
+**Table 1 — information criteria.** These *count* parameters:
 
 ```
-  fit  ndim    steps   conv     max logL       chi2  chi2/dof         BIC         AIC
-    1     2    20000    yes     -65.0735     69.996     1.458     137.971     134.147
-    2     3    20000    yes     -59.0132     57.875     1.231     129.762     124.026
-    3     4    20000    yes     -43.9958     27.840     0.605     103.640      95.992  <- best BIC/AIC
-    4     5    20000    yes     -43.9133     27.675     0.615     107.387      97.827
-    5     6    20000    yes     -43.9031     27.655     0.629     111.278      99.806
+  fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc   best
+    1     2    20000    yes    -65.0735     1.458    137.971    134.147    134.402
+    2     3    20000    yes    -59.0150     1.231    129.766    124.030    124.552
+    3     4    20000    yes    -44.0144     0.606    103.677     96.029     96.918   BIC AIC AICc
+    4     5    20000    yes    -43.9237     0.615    107.408     97.847     99.211
+    5     6    20000    yes    -43.9186     0.629    111.309     99.837    101.791
 ```
 
-Max log-likelihood never gets worse as you add parameters — orders 4 and 5 beat
-order 3 on it, by a hair. That is exactly why likelihood alone cannot choose a
-model. `BIC = k ln(n) - 2 lnL` and `AIC = 2k - 2 lnL` charge for each parameter
-and both recover the truth.
+Max log-likelihood climbs monotonically — orders 4 and 5 beat the true order 3
+on it, by hundredths — which is exactly why likelihood alone cannot choose a
+model. The criteria each add a penalty:
+
+| | formula | charges per parameter | targets |
+|---|---|---|---|
+| BIC | `k ln(n) - 2 lnL` | `ln(n)` = 3.9 at n=50 | recovering the true model |
+| AIC | `2k - 2 lnL` | 2 | out-of-sample prediction |
+| AICc | `AIC + 2k(k+1)/(n-k-1)` | 2, plus a small-sample correction | prediction, when `n` is not >> `k` |
+
+AIC is the most permissive and drifts toward larger models as `n` grows. AICc
+is the one to quote at `n = 50`: the correction is ~2 units at `k = 6`, not
+negligible. All three charge a *fixed* price per parameter regardless of
+whether the data says anything about it.
+
+### The Bayesian evidence, and why table 2 approximates it
+
+The quantity that answers "which model does this data support" properly is the
+**evidence** (marginal likelihood) of model `M`:
+
+```
+Z = P(D | M) = ∫ L(θ) π(θ) d^k θ
+```
+
+the likelihood averaged over the *whole* prior, not maximised over it. Two
+models are compared by the Bayes factor `Z1 / Z2`. Nothing is counted: a
+parameter is charged for exactly as much as it widened the space of predictions
+the model could have made.
+
+**Why we cannot compute it directly here.** Three reasons, all fatal:
+
+1. **MCMC never sees `Z`.** emcee samples a distribution proportional to
+   `L(θ)π(θ)`, and the proportionality constant — which is `Z` — cancels out of
+   every accept/reject decision. The chain contains no information about it.
+2. **Reweighting the chain does not recover it.** The harmonic-mean estimator
+   of `Z` from posterior samples is famously unusable: its variance is infinite
+   in general, and it silently returns a confident wrong answer.
+3. **Brute force does not scale.** Grid quadrature over `k` dimensions costs
+   `N^k` evaluations — at 6 parameters and 100 points per axis, 10^12 likelihood
+   calls for one number.
+
+Getting `Z` honestly means a different algorithm: nested sampling
+([dynesty](https://dynesty.readthedocs.io/), [UltraNest](https://johannesbuchner.github.io/UltraNest/))
+or thermodynamic integration with parallel tempering. emcee is not one of those,
+and bolting one on would double the size of this playground.
+
+**The Laplace approximation.** Expand `ln[L(θ)π(θ)]` to second order about its
+peak `θ*`. The integral of a Gaussian is analytic, which gives
+
+```
+Z  ~=  L_max  x  π(θ*)  x  (2π)^(k/2) |Σ|^(1/2)
+```
+
+and with flat priors, `π(θ*) = 1 / V_prior`, so
+
+```
+ln Z  ~=  ln L_max  +  ln( V_post / V_prior )
+
+     V_post  = (2π)^(k/2) |Σ|^(1/2)      Σ = posterior covariance
+     V_prior = Π_k (high_k - low_k)      the flat prior box
+```
+
+Every ingredient is something the run already has: `L_max` from the chain's best
+sample, `Σ` from the chain's sample covariance, and `V_prior` from the bounds
+stamped into the `.h5` file. That is what table 2 prints, column by column.
+
+**Why the approximation is adequate here.** The polynomial is **linear in its
+parameters** — `y = Σ c_k x^k` is a linear function of the `c_k`. With fixed
+Gaussian errors, `ln L` is then *exactly* a quadratic form in `θ`, so with flat
+priors the posterior is *exactly* a multivariate Gaussian. The second-order
+expansion is not throwing anything away: it is the exact function. For
+`fit_log_f = False` the only error left is truncation, where the prior box clips
+the Gaussian's tails — and `compare.py` explicitly checks for that, warning if
+any posterior is pressed against a prior edge.
+
+It stops being exact in two cases, both of which the playground can produce:
+
+- **`fit_log_f = True`.** `log f` enters the likelihood nonlinearly, so the
+  posterior is only approximately Gaussian. Usually still a decent estimate.
+- **A railed posterior.** If the data has not pulled a parameter away from its
+  prior edge, the Gaussian is clipped, `Σ` is understated, and `ln Z` is not
+  trustworthy. Widen the bound and re-run — you will see the warning.
+
+**How it relates to BIC.** They are the same calculation. Take the Laplace
+result, assume `n` is large so that `ln|Σ| -> -k ln(n)`, and then discard the
+prior term entirely, and you get `-2 ln Z ~= k ln(n) - 2 ln L_max = BIC`. So BIC
+is a prior-free, large-`n` shortcut to the evidence. That is why the two usually
+agree on the ranking — and it names precisely what BIC throws away: **how much
+prior volume each extra parameter was allowed to roam over**.
+
+**Table 2 — the evidence:**
+
+```
+  fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z    d ln Z  verdict
+    1     2    -65.0735       6.685      -3.789    -10.474     -75.547   -11.507  decisive against
+    2     3    -59.0150       8.987      -7.198    -16.185     -75.200   -11.160  decisive against
+    3     4    -44.0144       8.476     -11.550    -20.026     -64.040     0.000  best
+    4     5    -43.9237       6.174     -16.859    -23.032     -66.956    -2.916  strong against
+    5     6    -43.9186       1.569     -23.321    -24.890     -68.808    -4.768  strong against
+```
+
+`ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
+left standing — the automatic penalty. Read across the order-3 row: the fit
+earned `-44.01` in likelihood and paid `-20.03` in Occam factor, for
+`ln Z = -64.04`. Order 5 earns almost the same likelihood (`-43.92`, better by
+0.10) but pays `-24.89`, and loses.
+
+Judge differences, never absolute values — `ln Z` carries an arbitrary offset
+that cancels in a ratio. On `d ln Z`:
+
+| `d ln Z` | odds against | reading |
+|---|---|---|
+| 0 to −1 | up to 2.7:1 | inconclusive |
+| −1 to −2.5 | up to 12:1 | weak |
+| −2.5 to −5 | up to 150:1 | strong |
+| below −5 | worse than 150:1 | decisive |
+
+Here the evidence separates the orders far more sharply than BIC does
+(`d BIC = 3.7` for order 4 versus `2 x d ln Z = 5.8`), because it also charges
+orders 4 and 5 for the prior volume their extra coefficients were given.
+
+**The catch, stated plainly.** `ln Occam` depends on the prior widths in
+`priors.py`. Widen the bound on a coefficient you know nothing about, and you
+penalise that model more. This is not a defect — a model that could have
+predicted more things gets less credit for fitting the one thing you saw — but
+it does mean **your `ln Z` is only as defensible as your priors**. BIC and AIC
+dodge this by ignoring priors, which is not the same as being right. If a prior
+bound is arbitrary, say so, and check whether the ranking survives changing it.
 
 ---
 
@@ -185,6 +344,10 @@ and both recover the truth.
 - Push `noise_pct` to 50 and see whether BIC still finds the true order.
 - Set `n_steps = 200` and watch the `NOT CONVERGED` machinery fire.
 - Set `nwalkers = 2 * ndim` exactly (emcee's minimum) and compare `tau`.
+- Widen one prior bound by 10x, re-run that order with `--fresh`, and run
+  `compare.py` again. `max logL`, `BIC`, `AIC` and `AICc` will not move at all.
+  `ln Z` will drop by about `ln(10) = 2.3`. That single experiment is the whole
+  difference between counting parameters and weighing them.
 - Turn on `fit_log_f` and add one entry to `priors.py`: the sampler asks whether
   the error bars were underestimated. On data generated with honest errors it
   drives `log_f` to very negative values — and `tau` grows sharply, because the

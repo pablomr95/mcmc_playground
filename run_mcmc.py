@@ -133,6 +133,9 @@ def main():
     if resuming:
         print(f"resuming {chain_path} at step {backend.iteration}, "
               f"appending {params.n_steps} more")
+        with h5py.File(chain_path, "a") as fh:
+            if "prior_bounds" not in fh.attrs:      # chain predates the stamp
+                fh.attrs["prior_bounds"] = bounds
         start = None
     else:
         backend.reset(nwalkers, ndim)
@@ -140,6 +143,9 @@ def main():
             fh.attrs["data_id"] = data_id
             fh.attrs["fit_order"] = fit_order
             fh.attrs["fit_log_f"] = int(params.fit_log_f)
+            # Stored so compare.py can recover THIS run's prior volume even
+            # after priors.py has been edited for a different fit order.
+            fh.attrs["prior_bounds"] = bounds
         # Walkers start as uniform draws from the flat priors -- no least-squares
         # head start, so the trace plot shows a real burn-in.
         start = rng.uniform(bounds[:, 0], bounds[:, 1], size=(nwalkers, ndim))
