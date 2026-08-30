@@ -189,10 +189,10 @@ This is the part where **the number of parameters has to be paid for**, and
 ```
   fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc   best
     1     2    20000    yes    -65.0735     1.458    137.971    134.147    134.402
-    2     3    20000    yes    -59.0150     1.231    129.766    124.030    124.552
-    3     4    20000    yes    -44.0144     0.606    103.677     96.029     96.918   BIC AIC AICc
-    4     5    20000    yes    -43.9237     0.615    107.408     97.847     99.211
-    5     6    20000    yes    -43.9186     0.629    111.309     99.837    101.791
+    2     3    20000    yes    -59.0136     1.231    129.763    124.027    124.549
+    3     4    20000    yes    -43.9977     0.605    103.644     95.995     96.884   BIC AIC AICc
+    4     5    20000    yes    -43.9104     0.615    107.381     97.821     99.185
+    5     6    20000    yes    -43.8836     0.628    111.239     99.767    101.721
 ```
 
 Max log-likelihood climbs monotonically — orders 4 and 5 beat the true order 3
@@ -289,18 +289,18 @@ prior volume each extra parameter was allowed to roam over**.
 
 ```
   fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z    d ln Z  verdict
-    1     2    -65.0735       6.685      -3.789    -10.474     -75.547   -11.507  decisive against
-    2     3    -59.0150       8.987      -7.198    -16.185     -75.200   -11.160  decisive against
-    3     4    -44.0144       8.476     -11.550    -20.026     -64.040     0.000  best
-    4     5    -43.9237       6.174     -16.859    -23.032     -66.956    -2.916  strong against
-    5     6    -43.9186       1.569     -23.321    -24.890     -68.808    -4.768  strong against
+    1     2    -65.0735       6.685      -3.785    -10.469     -75.543   -11.524  decisive against
+    2     3    -59.0136       8.987      -7.188    -16.176     -75.189   -11.170  decisive against
+    3     4    -43.9977       8.476     -11.545    -20.021     -64.019     0.000  best
+    4     5    -43.9104       6.174     -16.854    -23.028     -66.938    -2.919  strong against
+    5     6    -43.8836       1.569     -23.333    -24.902     -68.786    -4.767  strong against
 ```
 
 `ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
 left standing — the automatic penalty. Read across the order-3 row: the fit
-earned `-44.01` in likelihood and paid `-20.03` in Occam factor, for
-`ln Z = -64.04`. Order 5 earns almost the same likelihood (`-43.92`, better by
-0.10) but pays `-24.89`, and loses.
+earned `-44.00` in likelihood and paid `-20.02` in Occam factor, for
+`ln Z = -64.02`. Order 5 earns almost the same likelihood (`-43.88`, better by
+0.11) but pays `-24.90`, and loses.
 
 Judge differences, never absolute values — `ln Z` carries an arbitrary offset
 that cancels in a ratio. On `d ln Z`:
@@ -362,6 +362,9 @@ bound is arbitrary, say so, and check whether the ranking survives changing it.
 - **Two safety checks.** A chain is refused if `data/data.csv` has changed since
   it was made (so two different posteriors never get mixed in one file), or if
   its shape no longer matches your settings. Both suggest `--fresh`.
+- **Runs are reproducible.** `params.seed` seeds both the walker
+  initialisation and numpy's global random state, which is what emcee's moves
+  actually draw from. Set it to `None` for a different chain every time.
 - **High orders are hard.** Raw powers of `x` are strongly correlated, so `tau`
   climbs quickly with order: on the reference run it was ~35 at order 3 and ~95
   at order 5. That is honest MCMC behaviour, not a bug.

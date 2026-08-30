@@ -104,6 +104,10 @@ def main():
     print(f"data: {len(x)} points from {DATA_PATH}  (data_id {data_id})")
 
     rng = np.random.default_rng(params.seed)
+    if params.seed is not None:
+        # emcee's moves draw from numpy's GLOBAL random state, not from `rng`,
+        # so this line is what actually makes a run reproducible.
+        np.random.seed(params.seed)
     backend = emcee.backends.HDFBackend(chain_path)
 
     resuming = False
