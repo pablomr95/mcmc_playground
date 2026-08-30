@@ -1,0 +1,7 @@
+emcee>=3.1
+corner>=2.2
+numpy>=1.22
+scipy>=1.8
+matplotlib>=3.5
+tqdm>=4.60
+h5py>=3.6
