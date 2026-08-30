@@ -187,10 +187,10 @@ This is the part where **the number of parameters has to be paid for**, and
 **Table 1 — information criteria.** These *count* parameters:
 
 ```
-  fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc   best
+  fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc
     1     2    20000    yes    -65.0735     1.458    137.971    134.147    134.402
     2     3    20000    yes    -59.0136     1.231    129.763    124.027    124.549
-    3     4    20000    yes    -43.9977     0.605    103.644     95.995     96.884   BIC AIC AICc
+    3     4    20000    yes    -43.9977     0.605    103.644     95.995     96.884
     4     5    20000    yes    -43.9104     0.615    107.381     97.821     99.185
     5     6    20000    yes    -43.8836     0.628    111.239     99.767    101.721
 ```
@@ -288,12 +288,12 @@ prior volume each extra parameter was allowed to roam over**.
 **Table 2 — the evidence:**
 
 ```
-  fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z    d ln Z  verdict
-    1     2    -65.0735       6.685      -3.785    -10.469     -75.543   -11.524  decisive against
-    2     3    -59.0136       8.987      -7.188    -16.176     -75.189   -11.170  decisive against
-    3     4    -43.9977       8.476     -11.545    -20.021     -64.019     0.000  best
-    4     5    -43.9104       6.174     -16.854    -23.028     -66.938    -2.919  strong against
-    5     6    -43.8836       1.569     -23.333    -24.902     -68.786    -4.767  strong against
+  fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z    d ln Z
+    1     2    -65.0735       6.685      -3.785    -10.469     -75.543   -11.524
+    2     3    -59.0136       8.987      -7.188    -16.176     -75.189   -11.170
+    3     4    -43.9977       8.476     -11.545    -20.021     -64.019     0.000
+    4     5    -43.9104       6.174     -16.854    -23.028     -66.938    -2.919
+    5     6    -43.8836       1.569     -23.333    -24.902     -68.786    -4.767
 ```
 
 `ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
@@ -302,8 +302,18 @@ earned `-44.00` in likelihood and paid `-20.02` in Occam factor, for
 `ln Z = -64.02`. Order 5 earns almost the same likelihood (`-43.88`, better by
 0.11) but pays `-24.90`, and loses.
 
-Judge differences, never absolute values — `ln Z` carries an arbitrary offset
-that cancels in a ratio. On `d ln Z`:
+**Why `d ln Z` is exactly 0.000 for the best model.** It is the reference row,
+not a score. An absolute `ln Z` is not meaningful on its own — evidence enters
+every real decision as a *ratio*, the Bayes factor `Z1 / Z2`, whose logarithm is
+a *difference* `ln Z1 - ln Z2`. Any constant common to all models (here, the
+`(2π)^(-n/2) Π 1/yerr` normalisation carried by every likelihood) cancels in
+that difference and is pure noise in the absolute number. So one row has to be
+the anchor, and `compare.py` anchors on the winner: every other row then reads
+directly as "how much worse than the best." Anchoring on order 1 instead would
+shift the whole column by +11.524 and change nothing about the ranking or any
+pairwise comparison.
+
+Judge differences, never absolute values. On `d ln Z`:
 
 | `d ln Z` | odds against | reading |
 |---|---|---|
@@ -325,6 +335,108 @@ dodge this by ignoring priors, which is not the same as being right. If a prior
 bound is arbitrary, say so, and check whether the ranking survives changing it.
 
 ---
+
+## Glossary
+
+Terms and abbreviations used in the outputs, in the order you meet them.
+
+### Sampling
+
+**walker** — one of the ensemble's parallel positions in parameter space. emcee
+proposes each walker's next move by reference to the *other* walkers, which is
+why `nwalkers` must exceed `ndim`, and why too few walkers mix badly.
+
+**step** (iteration) — one update of the whole ensemble. A run of `N` steps with
+`W` walkers holds `N x W` samples before burn-in and thinning.
+
+**ndim**, also written **k** — the number of parameters being sampled:
+`fit_order + 1`, plus 1 more if `fit_log_f` is on.
+
+**n** — the number of *data points* (50 by default). Do not confuse with `N`,
+the number of steps.
+
+**flat prior** (uniform prior) — `π(θ)` is a nonzero constant inside a box and
+zero outside. All this playground uses. Written `(low, high)` per parameter in
+`priors.py`.
+
+**posterior** — what the chain samples: `P(θ|D) ∝ L(θ) π(θ)`. With flat priors
+the posterior is just the likelihood, truncated at the prior box.
+
+**burn-in** — the opening stretch of the chain, discarded, covering the walkers'
+journey from where they started to where the posterior actually is.
+
+**tau** (`τ`, integrated autocorrelation time) — roughly how many steps a walker
+must take before it yields a genuinely new, independent sample. `N/tau` is the
+effective number of independent samples per walker. Large `tau` means a chain
+that is long but not informative.
+
+**thinning** — keeping only every `tau`-th sample, so what remains is close to
+independent.
+
+**acceptance fraction** — the share of proposed moves accepted. For emcee's
+default stretch move, roughly 0.2–0.5 is healthy; near 0 or near 1 means the
+sampler is struggling.
+
+**max logL** — the highest log-likelihood found anywhere in the chain, and the
+parameter vector that achieved it. Reported as the "best fit".
+
+**MAP** (maximum a posteriori) — the peak of the posterior. With flat priors and
+a peak inside the bounds this is the *same* vector as max-logL, which is why
+this playground uses the two interchangeably.
+
+**posterior predictive** — curves built from parameter vectors drawn at random
+from the posterior. The spread of those curves is the model's uncertainty
+expressed in data space rather than parameter space.
+
+**log_f** — optional nuisance parameter for underestimated error bars:
+`sigma_eff^2 = yerr^2 + f^2 * model^2`. Sampled as `log f` because `f` spans
+orders of magnitude. Strongly negative means "the quoted errors were fine".
+
+**backend** — the HDF5 (`.h5`) file emcee appends the chain to as it runs. It is
+what makes a run resumable.
+
+### Model comparison
+
+**chi2/dof** — `Σ((y - model)/yerr)^2` divided by `n - k`. Near 1 means the
+residuals are the size the error bars claim. Much greater: underfitting. Much
+less: fitting noise, or overstated errors.
+
+**BIC** — *Bayesian Information Criterion*, `k ln(n) - 2 ln L_max`. Lower is
+better. Despite the name it is not fully Bayesian: it is a large-`n` limit of
+the evidence with the prior thrown away. Penalty per parameter is `ln(n)`,
+which grows with the size of the dataset.
+
+**AIC** — *Akaike Information Criterion*, `2k - 2 ln L_max`. Lower is better.
+Targets out-of-sample predictive accuracy rather than finding the true model, so
+its penalty (2 per parameter) does not grow with `n`, making it more permissive
+than BIC on large datasets.
+
+**AICc** — *corrected AIC*, `AIC + 2k(k+1)/(n-k-1)`. Lower is better. The
+correction matters when `n` is not much larger than `k` and vanishes as `n`
+grows. At `n = 50, k = 6` it is worth about 2 units — enough to change a close
+call, so it is the one to quote here.
+
+**Z**, the **evidence** (or *marginal likelihood*) — `∫ L(θ) π(θ) d^kθ`, the
+likelihood averaged over the whole prior. Higher is better. The quantity BIC
+approximates.
+
+**Bayes factor** — the ratio `Z1 / Z2` between two models. `d ln Z` is its
+natural logarithm, which is why only *differences* in `ln Z` carry meaning.
+
+**Jeffreys scale** — the conventional reading of Bayes factor sizes, tabulated
+in section 6. A rule of thumb, not a law.
+
+**Occam factor** — `V_post / V_prior`, the fraction of the prior volume the data
+left standing. The evidence's automatic penalty for extra parameters: a
+parameter is charged for exactly as much as it let the model roam.
+
+**V_prior** — the flat prior volume, `Π (high_k - low_k)`. Set by you, in
+`priors.py`. **V_post** — the Gaussian posterior volume,
+`(2π)^(k/2) |Σ|^(1/2)`, measured from the chain's covariance `Σ`.
+
+**Laplace approximation** — approximating the posterior by a Gaussian at its
+peak so the evidence integral can be done in closed form. Exact for a model
+linear in its parameters, which the polynomial is. See section 6.
 
 ## Files
 

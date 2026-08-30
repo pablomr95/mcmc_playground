@@ -183,15 +183,7 @@ def rail_check(flat, bounds, frac=0.01):
     return [i for i in range(flat.shape[1]) if lo_hit[i] or hi_hit[i]]
 
 
-def _fmt(v, spec):
-    return "n/a".rjust(int(spec.split(".")[0].lstrip(">"))) if v is None \
-        else format(v, spec)
-
-
 def render_tables(rows, truth, n_data, skipped):
-    best_bic = min(r["bic"] for r in rows)
-    best_aic = min(r["aic"] for r in rows)
-    best_aicc = min(r["aicc"] for r in rows)
     have_z = [r for r in rows if r["ln_z"] is not None]
     best_z = max((r["ln_z"] for r in have_z), default=None)
 
@@ -206,22 +198,15 @@ def render_tables(rows, truth, n_data, skipped):
                  f"({truth['noise_pct']:g}% of RMS)")
     L.append("")
 
-    L.append(" [1] FIT QUALITY AND INFORMATION CRITERIA   (lower BIC/AIC/AICc is better)")
+    L.append(" [1] FIT QUALITY AND INFORMATION CRITERIA   (lowest BIC / AIC / AICc wins)")
     L.append("-" * W)
     L.append(f" {'fit':>4} {'ndim':>5} {'steps':>8} {'conv':>6} {'max logL':>11} "
-             f"{'chi2/dof':>9} {'BIC':>10} {'AIC':>10} {'AICc':>10}   best")
+             f"{'chi2/dof':>9} {'BIC':>10} {'AIC':>10} {'AICc':>10}")
     for r in rows:
-        marks = []
-        if r["bic"] == best_bic:
-            marks.append("BIC")
-        if r["aic"] == best_aic:
-            marks.append("AIC")
-        if r["aicc"] == best_aicc:
-            marks.append("AICc")
         L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['steps']:>8} "
                  f"{('yes' if r['converged'] else 'NO'):>6} {r['max_logl']:>11.4f} "
                  f"{r['chi2_red']:>9.3f} {r['bic']:>10.3f} {r['aic']:>10.3f} "
-                 f"{r['aicc']:>10.3f}   {' '.join(marks)}")
+                 f"{r['aicc']:>10.3f}")
     L.append("")
     L.append(" max logL never gets worse as ndim grows, so it cannot choose a model on its")
     L.append(" own.  BIC = k*ln(n) - 2*logL charges ln(n) per parameter; AIC = 2k - 2*logL")
@@ -230,26 +215,29 @@ def render_tables(rows, truth, n_data, skipped):
     L.append(" chi2/dof near 1 means the residuals match the quoted error bars.")
     L.append("")
 
-    L.append(" [2] BAYESIAN EVIDENCE, LAPLACE APPROXIMATION   (higher ln Z is better)")
+    L.append(" [2] BAYESIAN EVIDENCE, LAPLACE APPROXIMATION   (highest ln Z wins)")
     L.append("-" * W)
     L.append(f" {'fit':>4} {'ndim':>5} {'max logL':>11} {'ln V_prior':>11} "
-             f"{'ln V_post':>11} {'ln Occam':>10} {'ln Z':>11} {'d ln Z':>9}  verdict")
+             f"{'ln V_post':>11} {'ln Occam':>10} {'ln Z':>11} {'d ln Z':>9}")
     for r in rows:
         if r["ln_z"] is None:
             L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['max_logl']:>11.4f} "
-                     f"{'n/a':>11} {'n/a':>11} {'n/a':>10} {'n/a':>11} {'n/a':>9}  "
-                     f"chain has no stored priors -- re-run with --fresh")
+                     f"{'n/a':>11} {'n/a':>11} {'n/a':>10} {'n/a':>11} {'n/a':>9}")
             continue
-        d = r["ln_z"] - best_z
         L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['max_logl']:>11.4f} "
                  f"{r['ln_prior_vol']:>11.3f} {r['ln_post_vol']:>11.3f} "
-                 f"{r['ln_occam']:>10.3f} {r['ln_z']:>11.3f} {d:>9.3f}  "
-                 f"{jeffreys(d)}")
+                 f"{r['ln_occam']:>10.3f} {r['ln_z']:>11.3f} "
+                 f"{r['ln_z'] - best_z:>9.3f}")
     L.append("")
     L.append(" ln Z = max logL + ln Occam,  where ln Occam = ln(V_post / V_prior) is the")
     L.append(" fraction of the prior volume the data left standing -- the automatic penalty")
-    L.append(" for each parameter you added.  d ln Z is measured against the best model:")
-    L.append("   0 to -1  inconclusive     -1 to -2.5  weak against     -2.5 to -5  strong")
+    L.append(" for each parameter you added.")
+    L.append("")
+    L.append(" d ln Z is each row measured against the BEST row, so the best model is 0 by")
+    L.append(" construction: it is the reference, not a score.  Only differences in ln Z")
+    L.append(" mean anything (a Bayes factor is a ratio Z1/Z2), so one row must be the")
+    L.append(" anchor.  Reading the others:")
+    L.append("    0 to -1  inconclusive     -1 to -2.5  weak against     -2.5 to -5  strong")
     L.append("   below -5  decisive.  (d ln Z = -2.3 means 10:1 odds against.)")
     L.append("")
     L.append(" NOTE: ln Occam depends on the prior widths in priors.py.  Widening a prior")
@@ -261,6 +249,9 @@ def render_tables(rows, truth, n_data, skipped):
         warn.append(" Rows marked NO are not converged (N < 50*tau); their numbers are not")
         warn.append(" yet trustworthy.  Raise n_steps and re-run (it resumes).")
     for r in rows:
+        if r["ln_z"] is None:
+            warn.append(f" Fit order {r['fit_order']}: chain has no stored prior bounds, so no")
+            warn.append("   evidence could be computed.  Re-run that order with --fresh.")
         if r["railed"]:
             names = ", ".join(f"c{i}" if i < r["fit_order"] + 1 else "log_f"
                               for i in r["railed"])
@@ -278,19 +269,6 @@ def render_tables(rows, truth, n_data, skipped):
         L.extend(warn)
     L.append("=" * W)
     return "\n".join(L)
-
-
-def jeffreys(d):
-    if d >= -1e-9:
-        return "best"
-    d = abs(d)
-    if d < 1:
-        return "inconclusive"
-    if d < 2.5:
-        return "weak against"
-    if d < 5:
-        return "strong against"
-    return "decisive against"
 
 
 def plot_overlay(x, y, yerr, rows, truth):
