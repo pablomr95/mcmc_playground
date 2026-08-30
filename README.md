@@ -305,9 +305,11 @@ earned `-44.00` in likelihood and paid `-20.02` in Occam factor, for
 **Why `d ln Z` is exactly 0.000 for the best model.** It is the reference row,
 not a score. An absolute `ln Z` is not meaningful on its own — evidence enters
 every real decision as a *ratio*, the Bayes factor `Z1 / Z2`, whose logarithm is
-a *difference* `ln Z1 - ln Z2`. Any constant common to all models (here, the
-`(2π)^(-n/2) Π 1/yerr` normalisation carried by every likelihood) cancels in
-that difference and is pure noise in the absolute number. So one row has to be
+a *difference* `ln Z1 - ln Z2`. On its own `Z = P(D|M)` is a probability
+*density* over the data, so it carries the units of `y^-n` — change your data
+from metres to centimetres and every `ln Z` shifts by the same constant. That
+constant cancels in any difference, which is the only place evidence is ever
+used. So one row has to be
 the anchor, and `compare.py` anchors on the winner: every other row then reads
 directly as "how much worse than the best." Anchoring on order 1 instead would
 shift the whole column by +11.524 and change nothing about the ranking or any
