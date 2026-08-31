@@ -46,7 +46,7 @@ LOG_F_BOUNDS = (-10.0, 1.0)
 
 # --- sampler --------------------------------------------------------------
 nwalkers = None        # None -> max(2 * ndim, 32)
-n_steps = 10000        # steps per run; a resumed run APPENDS this many more
+n_steps = 6000        # steps per run; a resumed run APPENDS this many more
 seed = 20260901              # None -> different every run
 
 # --- diagnostics ----------------------------------------------------------

@@ -68,7 +68,7 @@ level, and the prior width. Press Enter to take any default.
 Every prompt has a flag if you would rather not be asked:
 
 ```bash
-python function_generator.py --order 3 --coeffs 0.4,-0.6,0.25,-0.018 --n-points 50 --x-min 0 --x-max 10 --noise-pct 10
+python function_generator.py --order 3 --coeffs 0.4,-0.6,0.25,-0.018 --n-points 50 --x-min 0 --x-max 10 --noise-pct 15
 ```
 
 The noise is **constant**: `sigma = noise_pct% x rms(true curve)`, the same
@@ -135,10 +135,12 @@ ignores. Narrowing the entries to match your experiment is a real experiment in
 itself, because prior width feeds straight into the Occam factor in section 6.
 
 The shipped `(-1, 1)` is genuinely restrictive, and the worked example shows
-what that costs: at fit order 5 the posterior for `c1` runs past the boundary,
-`compare.py` warns, and that model's `ln Z` becomes untrustworthy. The lesson is
-real — when a model is flexible enough to be degenerate, a tight prior stops
-being a background assumption and starts doing the constraining.
+what that costs: at fit orders 4 **and** 5 the posterior for `c1` runs past the
+boundary, `compare.py` warns, and those models' `ln Z` values become
+untrustworthy. The lesson is real — when a model is flexible enough to be
+degenerate, a tight prior stops being a background assumption and starts doing
+the constraining. (Raising the noise makes this worse, because wider errors mean
+wider posteriors: at 10% noise only order 5 railed.)
 
 `function_generator.py` does not set any of this. It only checks the
 coefficients you injected against `BOUNDS` and warns if one of them is
@@ -242,11 +244,11 @@ This is the part where **the number of parameters has to be paid for**, and
 
 ```
   fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc
-    1     2    20000    yes   -129.9308     7.435    267.686    263.862    264.117
-    2     3    20000    yes   -101.5445     6.385    214.825    209.089    209.611
-    3     4    20000    yes     34.5778     0.606    -53.508    -61.156    -60.267
-    4     5    20000    yes     34.6257     0.617    -49.691    -59.251    -57.888
-    5     6    20000    yes     34.6444     0.630    -45.817    -57.289    -55.335
+    1     2     6000    yes    -77.1107     4.389    162.045    158.221    158.477
+    2     3     6000    yes    -66.7375     4.041    145.211    139.475    139.997
+    3     4     6000    yes      4.4939     1.032      6.660     -0.988     -0.099
+    4     5     6000    yes      4.5175     1.054     10.525      0.965      2.329
+    5     6     6000    yes      4.4125     1.083     14.647      3.175      5.128
 ```
 
 The *true* max log-likelihood cannot get worse as `ndim` grows, because an
@@ -349,18 +351,18 @@ prior volume each extra parameter was allowed to roam over**.
 
 ```
   fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z
-    1     2   -129.9308       1.386      -6.933     -8.319    -138.250
-    2     3   -101.5445       2.079     -11.885    -13.964    -115.509
-    3     4     34.5778       2.773     -17.834    -20.607      13.971
-    4     5     34.6257       3.466     -24.697    -28.163       6.463
-    5     6     34.6444       4.159     -32.598    -36.757      -2.112
+    1     2    -77.1107       1.386      -6.128     -7.514     -84.625
+    2     3    -66.7375       2.079     -10.682    -12.762     -79.499
+    3     4      4.4939       2.773     -16.205    -18.977     -14.484
+    4     5      4.5175       3.466     -22.796    -26.262     -21.744
+    5     6      4.4125       4.159     -30.285    -34.444     -30.032
 ```
 
 `ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
 left standing — the automatic penalty. Read across the order-3 row: the fit
-earned `+34.58` in likelihood and paid `-20.61` in Occam factor, for
-`ln Z = +13.97`. Order 5 earns essentially the same likelihood (`+34.64`) but
-pays `-36.76`, and loses by a mile.
+earned `+4.49` in likelihood and paid `-18.98` in Occam factor, for
+`ln Z = -14.48`. Order 5 earns essentially the same likelihood (`+4.41`) but
+pays `-34.44`, and loses by a mile.
 
 With the shipped uniform `BOUNDS`, `ln V_prior` is just `k ln(2)`, so it rises
 by exactly `0.693` per added parameter — the `1.386 → 2.079 → 2.773 → …`
@@ -370,40 +372,42 @@ earn it back in likelihood.
 
 ### What the size and sign of `ln Z` mean: nothing
 
-This table has `ln Z` of `+13.97` for order 3 and `-138.25` for order 1. Neither
-the magnitude nor the sign says anything about model quality. Two independent
-things set them.
+Look at the `max logL` column: `+4.49` for order 3, `-77.11` for order 1. Same
+data, same units, opposite signs — and the sign says nothing about model quality.
+Two independent things set these numbers.
 
 **1. `max logL` is the log of a probability *density* over 50 points.** Expand
 the Gaussian log-likelihood:
 
 ```
 ln L_max = -0.5 * chi2  +  n * ln( 1 / sqrt(2 pi sigma^2) )
-         =    -13.94    +           48.50                    =  +34.58
+         =    -23.74    +           28.23                    =   +4.49
 ```
 
 Only the first term is about fit quality. The second is the normalisation every
-Gaussian carries. At `sigma = 0.151`, one point's peak density is
-`1/sqrt(2 pi sigma^2) = 2.64` per unit `y` — greater than 1, so its log is
-*positive* (+0.97), and there are 50 of them: **+48.50 before a single residual
-is considered.**
+Gaussian carries, and it is the *same* `+28.23` in every row of the table. At
+`sigma = 0.227`, one point's peak density is `1/sqrt(2 pi sigma^2) = 1.76` per
+unit `y` — greater than 1, so its log is *positive* (+0.56), and there are 50 of
+them: **+28.23 before a single residual is considered.** Order 1's `max logL` is
+negative only because its `chi2` of 211 overwhelms that constant; order 3's
+`chi2` of 47 does not.
 
 The switch happens at `sigma = 1/sqrt(2 pi) = 0.399`. Below it the term is
-positive, above it negative. An earlier version of this example used
-`sigma = 0.728`, where the per-point density was `0.548` and the same term came
-to **−30.08** — same code, same physics, opposite sign, purely because the `y`
-values were bigger numbers. Measure your data in different units and every
-`ln Z` moves together.
+positive, above it negative. Earlier versions of this example ran at
+`sigma = 0.151`, where the term was **+48.50** and pushed `ln Z` itself positive
+for orders 3 and 4, and at `sigma = 0.728`, where the per-point density was
+`0.548` and the term came to **−30.08**. Same code, same physics — the number
+moves with your units, and every `ln Z` moves with it.
 
 **2. `ln Occam` is the log of a fraction, so it can only subtract.** The data
 can only ever *shrink* the prior box: `V_post <= V_prior`, so
-`ln(V_post/V_prior) <= 0` always. Here that is −20.61, and it necessarily gets
+`ln(V_post/V_prior) <= 0` always. Here that is −18.98, and it necessarily gets
 more negative as you add parameters. An Occam factor is a penalty; a penalty
 that helped you would not be one.
 
-Together: `ln Z = +34.58 + (-20.61) = +13.97`. A positive `ln Z` is no more
-encouraging than a negative one — it just means your `y` values happened to be
-small numbers.
+Together: `ln Z = +4.49 + (-18.98) = -14.48`. A negative `ln Z` is no more
+discouraging than a positive one — at `sigma = 0.151` this same example gave
+order 3 an `ln Z` of `+13.97`, and it was neither a better nor a worse fit.
 
 **Which is why only differences matter.** On its own `Z = P(D|M)` is a
 probability density over the data, carrying units of `y^-n`; change your data
@@ -413,7 +417,7 @@ whose logarithm is the difference `ln Z1 - ln Z2`. Every constant common to the
 models — units included — cancels there.
 
 So subtract two rows to compare them. Order 3 against order 5:
-`13.971 - (-2.112) = 16.08`, i.e. odds of `e^16.08 = 1x10^7 : 1` in favour of
+`-14.484 - (-30.032) = 15.55`, i.e. odds of `e^15.55 = 6x10^6 : 1` in favour of
 the true order. The conventional reading of those differences (the Jeffreys scale):
 
 | `ln Z` difference | odds | reading |
@@ -423,10 +427,10 @@ the true order. The conventional reading of those differences (the Jeffreys scal
 | 2.5 to 5 | up to 150:1 | strong |
 | above 5 | better than 150:1 | decisive |
 
-On that scale order 4 (`7.51`) and order 5 (`16.08`) are both decisively
+On that scale order 4 (`7.26`) and order 5 (`15.55`) are both decisively
 disfavoured against the true order 3. The evidence separates them far more
-sharply than BIC does — `d BIC = 3.8` for order 4, versus `2 x` the `ln Z` gap
-`= 15.0` — because it also charges them for the prior volume their extra
+sharply than BIC does — `d BIC = 3.9` for order 4, versus `2 x` the `ln Z` gap
+`= 14.5` — because it also charges them for the prior volume their extra
 coefficients were handed. Widen those priors and the gap grows; narrow them and
 it shrinks. That is the point of the note below.
 
@@ -585,5 +589,9 @@ linear in its parameters, which the polynomial is. See section 6.
   initialisation and numpy's global random state, which is what emcee's moves
   actually draw from. Set it to `None` for a different chain every time.
 - **High orders are hard.** Raw powers of `x` are strongly correlated, so `tau`
-  climbs quickly with order: on the reference run it was 30 at order 1, 59 at
-  order 3 and 91 at order 5. That is honest MCMC behaviour, not a bug.
+  climbs quickly with order: on the reference run it was 30 at order 1, 75 at
+  order 3 and 100 at order 5. That is honest MCMC behaviour, not a bug — but it
+  does mean `n_steps` has to grow with the order you fit. At the shipped
+  `n_steps = 6000`, order 5 needs `50 x tau = 5000` to pass the convergence
+  check, so the margin is thin: raise `n_steps` before trusting order 6 or
+  above.
