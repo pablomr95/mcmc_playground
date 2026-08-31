@@ -122,13 +122,13 @@ def summarize_chain(path, x, y, yerr, data_id):
     aicc = aic + (2.0 * ndim * (ndim + 1)) / dof_c if dof_c > 0 else float("inf")
 
     row = {
-        "path": path, "fit_order": fit_order, "fit_log_f": fit_log_f,
+        "fit_order": fit_order, "fit_log_f": fit_log_f,
         "ndim": ndim, "steps": n_total, "converged": converged,
-        "max_logl": max_logl, "chi2": chi2,
+        "max_logl": max_logl,
         "chi2_red": chi2 / max(1, n_data - ndim),
         "bic": ndim * np.log(n_data) - 2 * max_logl,
         "aic": aic, "aicc": aicc,
-        "best": best, "median": np.median(flat, axis=0),
+        "median": np.median(flat, axis=0),
         "railed": None,
     }
     row.update(laplace_evidence(flat, max_logl, bounds, ndim))
@@ -205,8 +205,11 @@ def render_tables(rows, truth, n_data, skipped):
                  f"{r['chi2_red']:>9.3f} {r['bic']:>10.3f} {r['aic']:>10.3f} "
                  f"{r['aicc']:>10.3f}")
     L.append("")
-    L.append(" max logL never gets worse as ndim grows, so it cannot choose a model on its")
-    L.append(" own.  BIC = k*ln(n) - 2*logL charges ln(n) per parameter; AIC = 2k - 2*logL")
+    L.append(" The TRUE max logL cannot get worse as ndim grows -- a higher-order polynomial")
+    L.append(" contains every lower one -- so likelihood alone cannot choose a model.  (What")
+    L.append(" is printed is the best SAMPLE found, which can wobble by a few hundredths at")
+    L.append(" high ndim, where the peak is harder to hit.)")
+    L.append(" BIC = k*ln(n) - 2*logL charges ln(n) per parameter; AIC = 2k - 2*logL")
     L.append(" charges 2 and targets prediction rather than truth; AICc adds the small-sample")
     L.append(f" correction 2k(k+1)/(n-k-1), which matters at n = {n_data}.")
     L.append(" chi2/dof near 1 means the residuals match the quoted error bars.")
@@ -229,16 +232,16 @@ def render_tables(rows, truth, n_data, skipped):
     L.append(" fraction of the prior volume the data left standing -- the automatic penalty")
     L.append(" for each parameter you added.")
     L.append("")
-    L.append(" ln Z is always negative here, for two separate reasons: max logL is the log")
-    L.append(" of a probability DENSITY over n data points (about -0.60 per point at this")
-    L.append(" sigma), and ln Occam is the log of a fraction, so it can only subtract.")
-    L.append(" Neither sign is meaningful -- Z has units of y^-n, so rescaling the data")
-    L.append(" shifts every ln Z by the same constant.  Compare ROWS, never the sign:")
-    L.append(" subtract two ln Z values to get the log Bayes factor between those models.")
+    L.append(" The SIGN of ln Z means nothing.  max logL is the log of a probability DENSITY")
+    L.append(" over n points, so it is positive when sigma < 1/sqrt(2*pi) = 0.399 and negative")
+    L.append(" when sigma is larger -- a statement about your units, not your model.  ln Occam")
+    L.append(" is the log of a fraction and so always subtracts.  Z carries units of y^-n:")
+    L.append(" rescale the data and every ln Z shifts by the same constant.  Compare ROWS,")
+    L.append(" never signs -- subtract two ln Z values for the log Bayes factor between them.")
     L.append("    0 to 1  inconclusive     1 to 2.5  weak     2.5 to 5  strong")
     L.append("   above 5  decisive.  (a difference of 2.3 means 10:1 odds.)")
     L.append("")
-    L.append(" NOTE: ln Occam depends on the prior widths in priors.py.  Widening a prior")
+    L.append(" NOTE: ln Occam depends on the prior widths in params.py.  Widening a prior")
     L.append(" you have no information about penalises that model more.  That is the method")
     L.append(" working, not a bug -- but it means ln Z is only as defensible as your priors.")
 
@@ -255,7 +258,7 @@ def render_tables(rows, truth, n_data, skipped):
                               for i in r["railed"])
             warn.append(f" Fit order {r['fit_order']}: posterior is pressed against the prior"
                         f" edge in {names}.")
-            warn.append("   Widen those bounds in priors.py and re-run: the fit is being")
+            warn.append("   Widen those bounds in params.py and re-run: the fit is being")
             warn.append("   shaped by the prior, and its ln Z is not reliable.")
     if skipped:
         warn.append(" Skipped (run against different data): "

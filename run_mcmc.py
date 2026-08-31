@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Fit a polynomial of order params.fit_order to data/data.csv with emcee.
 
-    python run_mcmc.py            # start, or resume an existing chain
-    python run_mcmc.py --fresh    # discard the existing chain and start over
+    python run_mcmc.py                  # start, or resume an existing chain
+    python run_mcmc.py --fit-order 4    # override params.fit_order for this run
+    python run_mcmc.py --fresh          # discard the existing chain and start over
 
-This script reads ONLY data/data.csv (the noisy points) and, for drawing,
-data/truth_curve.csv.  It never opens data/truth.json, so the true
+Prior bounds come from BOUNDS in params.py, keyed by power of x; keys above
+fit_order are ignored.  This script reads ONLY data/data.csv (the noisy
+points) and, for drawing, data/truth_curve.csv.  It never opens data/truth.json, so the true
 coefficients cannot leak into the inference.  The fit order is whatever
 params.py says and is free to disagree with the truth -- that is the point.
 
@@ -35,6 +37,11 @@ from tqdm import tqdm
 import params
 from model import log_probability, log_likelihood, poly_model
 
+# How often the progress bar refreshes its acceptance/tau readout.  Not a
+# checkpoint interval: emcee's HDFBackend appends to the .h5 every single
+# iteration, so nothing can be lost between reports.
+PROGRESS_EVERY = 500
+
 DATA_PATH = os.path.join("data", "data.csv")
 CURVE_PATH = os.path.join("data", "truth_curve.csv")
 
@@ -44,28 +51,28 @@ def die(msg):
 
 
 def load_bounds(ndim, fit_order):
-    try:
-        import priors
-    except ImportError:
-        die("priors.py not found -- run  python function_generator.py  first.")
+    """Take keys 0..fit_order out of params.BOUNDS, in order."""
+    bounds, missing = [], []
+    for k in range(fit_order + 1):
+        b = params.BOUNDS.get(k)
+        if b is None:
+            missing.append(k)
+        else:
+            bounds.append(tuple(b))
 
-    bounds = list(priors.BOUNDS)
+    if missing:
+        die("params.BOUNDS has no entry for "
+            + ", ".join(f"c{k} (x^{k})" for k in missing)
+            + f".\n       Fitting order {fit_order} needs keys 0 through "
+              f"{fit_order}.  Add them to BOUNDS in params.py, or fit a lower order.")
+
     if params.fit_log_f:
-        bounds.append(tuple(priors.LOG_F_BOUNDS))
-
-    if len(bounds) != ndim:
-        die(
-            f"priors.py defines {len(priors.BOUNDS)} bound(s)"
-            + (" (+1 for log_f)" if params.fit_log_f else "")
-            + f" = {len(bounds)} total, but fit_order = {fit_order}"
-            + (" with fit_log_f = True" if params.fit_log_f else "")
-            + f" needs ndim = {ndim}.\n"
-            f"       Fix one of them: set fit_order = {len(bounds) - 1 - int(params.fit_log_f)} "
-            f"in params.py, or edit BOUNDS in priors.py to have "
-            f"{ndim - int(params.fit_log_f)} entries."
-        )
+        bounds.append(tuple(params.LOG_F_BOUNDS))
 
     bounds = np.array(bounds, dtype=float)
+    if bounds.shape != (ndim, 2):
+        die(f"expected {ndim} bounds but built {bounds.shape[0]} -- check "
+            "BOUNDS and LOG_F_BOUNDS in params.py.")
     if np.any(bounds[:, 1] <= bounds[:, 0]):
         die("every prior bound must be (low, high) with high > low.")
     return bounds
@@ -74,6 +81,8 @@ def load_bounds(ndim, fit_order):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--fit-order", type=int, default=None,
+                    help="polynomial order to fit; overrides fit_order in params.py")
     ap.add_argument("--fresh", action="store_true",
                     help="discard any existing chain for this fit order")
     args = ap.parse_args()
@@ -86,7 +95,7 @@ def main():
     with open(DATA_PATH, "rb") as fh:
         data_id = hashlib.sha256(fh.read()).hexdigest()[:16]
 
-    fit_order = params.fit_order
+    fit_order = args.fit_order if args.fit_order is not None else params.fit_order
     ndim = fit_order + 1 + int(params.fit_log_f)
     bounds = load_bounds(ndim, fit_order)
     nwalkers = params.nwalkers or max(2 * ndim, 32)
@@ -101,6 +110,10 @@ def main():
         labels.append("log_f")
 
     print(f"\nfit order {fit_order}  ->  ndim = {ndim}, nwalkers = {nwalkers}")
+    unused = sorted(k for k in params.BOUNDS if k > fit_order)
+    if unused:
+        print("priors: using BOUNDS keys 0-%d (%s defined but unused at this order)"
+              % (fit_order, ", ".join(f"c{k}" for k in unused)))
     print(f"data: {len(x)} points from {DATA_PATH}  (data_id {data_id})")
 
     rng = np.random.default_rng(params.seed)
@@ -148,7 +161,7 @@ def main():
             fh.attrs["fit_order"] = fit_order
             fh.attrs["fit_log_f"] = int(params.fit_log_f)
             # Stored so compare.py can recover THIS run's prior volume even
-            # after priors.py has been edited for a different fit order.
+            # after BOUNDS in params.py has been edited or narrowed.
             fh.attrs["prior_bounds"] = bounds
         # Walkers start as uniform draws from the flat priors -- no least-squares
         # head start, so the trace plot shows a real burn-in.
@@ -161,12 +174,9 @@ def main():
         backend=backend,
     )
 
-    # emcee's HDFBackend appends to the file every iteration, so nothing is ever
-    # lost; checkpoint_every controls how often we report progress and a running
-    # autocorrelation estimate.
     state = start
     remaining = params.n_steps
-    chunk_size = max(1, params.checkpoint_every)
+    chunk_size = PROGRESS_EVERY
     with tqdm(total=params.n_steps, desc="sampling", unit="step") as bar:
         while remaining > 0:
             chunk = min(chunk_size, remaining)
@@ -183,7 +193,6 @@ def main():
     tau = safe_tau(sampler)
     burn, thin, tau_ok = burn_and_thin(tau, n_total)
 
-    chain = sampler.get_chain(discard=burn, thin=thin)
     flat = sampler.get_chain(discard=burn, thin=thin, flat=True)
     if flat.shape[0] < 10:
         die(f"only {flat.shape[0]} samples survived burn-in ({burn}) and thinning "
@@ -199,10 +208,10 @@ def main():
     plot_trace(sampler, labels, burn, fit_order)
     plot_corner(flat, labels, fit_order)
     plot_posterior(x, y, yerr, x_curve, y_truth, flat, best, median,
-                   labels, fit_order, rng)
+                   fit_order, rng)
     write_summary(fit_order, ndim, nwalkers, n_total, labels, tau, tau_ok,
                   burn, thin, flat, best, max_logl, median, q16, q84,
-                  logl, x, y, yerr, data_id, chain_path)
+                  x, y, yerr, data_id, chain_path)
 
     print(f"\nchain:   {chain_path}  ({n_total} steps)")
     print(f"outputs: {params.results_dir}/[trace|corner|posterior|summary]_fit{fit_order}.*")
@@ -272,7 +281,7 @@ def plot_corner(flat, labels, fit_order):
 
 
 def plot_posterior(x, y, yerr, x_curve, y_truth, flat, best, median,
-                   labels, fit_order, rng):
+                   fit_order, rng):
     if x_curve is None:
         x_curve = np.linspace(x.min(), x.max(), 500)
     fig, ax = plt.subplots(figsize=(9, 5.5))
@@ -305,7 +314,7 @@ def plot_posterior(x, y, yerr, x_curve, y_truth, flat, best, median,
 
 def write_summary(fit_order, ndim, nwalkers, n_total, labels, tau, tau_ok,
                   burn, thin, flat, best, max_logl, median, q16, q84,
-                  logl, x, y, yerr, data_id, chain_path):
+                  x, y, yerr, data_id, chain_path):
     n_data = len(x)
     resid = (y - poly_model(best, x, params.fit_log_f)) / yerr
     chi2 = float(np.sum(resid ** 2))

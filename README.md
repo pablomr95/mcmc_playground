@@ -48,6 +48,11 @@ py -m pip install --upgrade pip
 py -m pip install -r requirements.txt
 ```
 
+Prefer a notebook? **`playground_mcmc.ipynb`** runs everything below — generate, sweep
+orders 1–5, compare, inspect — in six annotated cells, and it is committed with its
+outputs so you can read the whole worked example on GitHub without running anything.
+It drives the same scripts by subprocess, so it can never drift from the CLI.
+
 ---
 
 ## 2. Make some data
@@ -63,7 +68,7 @@ level, and the prior width. Press Enter to take any default.
 Every prompt has a flag if you would rather not be asked:
 
 ```bash
-python function_generator.py --order 3 --coeffs 2,-1,0.5,-0.03 --n-points 50 --x-min 0 --x-max 10 --noise-pct 10
+python function_generator.py --order 3 --coeffs 0.4,-0.6,0.25,-0.018 --n-points 50 --x-min 0 --x-max 10 --noise-pct 10
 ```
 
 The noise is **constant**: `sigma = noise_pct% x rms(true curve)`, the same
@@ -78,35 +83,84 @@ This writes:
 | `data/data.csv` | `x, y, yerr` — **the only file the likelihood reads** |
 | `data/truth_curve.csv` | 500 noiseless points of the true curve, for drawing |
 | `data/truth.json` | true order and coefficients — read by `compare.py`, never by the sampler |
-| `priors.py` | flat prior bounds at the true order, **for you to edit** |
 | `results/mock_data.png` | look at it before you fit anything |
 
 ---
 
 ## 3. Choose what to fit
 
-Open `params.py` and set `fit_order`. This is the order the MCMC fits, and it
-is free to disagree with what you injected.
+Everything you control lives in one file: `params.py`. No script ever writes to
+it.
+
+**`fit_order`** is the order the MCMC fits, and it is free to disagree with what
+you injected:
 
 ```
 ndim = fit_order + 1          an order-N polynomial has N+1 coefficients
 ndim = fit_order + 2          if fit_log_f is also True
 ```
 
-`priors.py` must have exactly one bound per sampled parameter. The generator
-wrote it at the *true* order, so changing `fit_order` means adding or removing
-entries — by design. If they disagree the run stops and tells you both numbers.
+**`BOUNDS`** holds the flat prior for each coefficient, keyed by the power of
+`x`. `run_mcmc.py` takes keys `0 … fit_order` and ignores anything above, so one
+dict serves every order you want to compare:
 
-For coefficients with no injected value, a good rule for the bound on `c_k` is
-"how big can this coefficient be before its term dominates the data?", i.e.
-roughly `|c_k| < y_scale / x_max**k`.
+```python
+BOUNDS = {
+    0: (-10.0, 10.0),   # c0  (x^0)
+    1: (-10.0, 10.0),   # c1  (x^1)
+    2: (-10.0, 10.0),   # c2  (x^2)
+    3: (-10.0, 10.0),   # c3  (x^3)
+    4: (-10.0, 10.0),   # c4  (x^4)
+    5: (-10.0, 10.0),   # c5  (x^5)
+}
+```
 
----
+Keying by power rather than position matters: comment out a middle entry of a
+*list* and every higher coefficient silently shifts down a power, fitting `c3`'s
+prior to `c2`. With the dict you get a clear "no entry for `c4`" error instead.
+Fitting an order with no bound defined is the one way this can fail, and it
+stops the run with the missing coefficient named.
+
+The shipped default is the same generous box for every coefficient. It is a
+starting point, not a recommendation. A sensible bound on `c_k` is roughly
+
+```
+|c_k| < y_scale / x_max**k
+```
+
+because the term `c_k x^k` reaches `|c_k| x_max^k` at the right edge of your
+data. For the worked example (`y_scale = 1.5`, `x_max = 10`) that is 1.5 for
+`c0` but 1.5e-5 for `c5` — five orders of magnitude of spread that a single box
+ignores. Narrowing the entries to match your experiment is a real experiment in
+itself, because prior width feeds straight into the Occam factor in section 6.
+
+The shipped `(-1, 1)` is genuinely restrictive, and the worked example shows
+what that costs: at fit order 5 the posterior for `c1` runs past the boundary,
+`compare.py` warns, and that model's `ln Z` becomes untrustworthy. The lesson is
+real — when a model is flexible enough to be degenerate, a tight prior stops
+being a background assumption and starts doing the constraining.
+
+`function_generator.py` does not set any of this. It only checks the
+coefficients you injected against `BOUNDS` and warns if one of them is
+unreachable:
+
+```
+WARNING: the MCMC cannot reach these injected values with the priors
+         currently set in params.py:
+   c0 = 50   outside BOUNDS[0] = (-10, 10)   ->  try 0: (-100, 100)
+```
 
 ## 4. Run it
 
 ```bash
 python run_mcmc.py
+```
+
+`--fit-order N` overrides `params.fit_order` for one run without editing the
+file, which is how a sweep over several orders is driven:
+
+```bash
+for n in 1 2 3 4 5; do python run_mcmc.py --fit-order $n --fresh; done
 ```
 
 Walkers start as **uniform draws from your priors** — no least-squares head
@@ -150,7 +204,7 @@ python compare.py
 
 It tabulates every chain that was run against the current dataset and overlays
 their median fits. It reads each chain's stored prior bounds out of the `.h5`
-file, so it works no matter what `priors.py` says by the time you run it.
+file, so it works no matter what `params.py` says by the time you run it.
 
 ---
 
@@ -188,16 +242,22 @@ This is the part where **the number of parameters has to be paid for**, and
 
 ```
   fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc
-    1     2    20000    yes    -65.0735     1.458    137.971    134.147    134.402
-    2     3    20000    yes    -59.0136     1.231    129.763    124.027    124.549
-    3     4    20000    yes    -43.9977     0.605    103.644     95.995     96.884
-    4     5    20000    yes    -43.9104     0.615    107.381     97.821     99.185
-    5     6    20000    yes    -43.8836     0.628    111.239     99.767    101.721
+    1     2    20000    yes   -129.9308     7.435    267.686    263.862    264.117
+    2     3    20000    yes   -101.5445     6.385    214.825    209.089    209.611
+    3     4    20000    yes     34.5778     0.606    -53.508    -61.156    -60.267
+    4     5    20000    yes     34.6257     0.617    -49.691    -59.251    -57.888
+    5     6    20000    yes     34.6444     0.630    -45.817    -57.289    -55.335
 ```
 
-Max log-likelihood climbs monotonically — orders 4 and 5 beat the true order 3
-on it, by hundredths — which is exactly why likelihood alone cannot choose a
-model. The criteria each add a penalty:
+The *true* max log-likelihood cannot get worse as `ndim` grows, because an
+order-5 polynomial contains every order-3 one as a special case. That is exactly
+why likelihood alone cannot choose a model: orders 4 and 5 beat the true order 3
+here, by hundredths. (What the column shows is the best *sample found*, not the
+true maximum, so at high `ndim` it can wobble by a few hundredths — the peak is
+harder to hit in six dimensions than in four. Differences that small mean
+nothing.)
+
+The criteria each add a penalty:
 
 | | formula | charges per parameter | targets |
 |---|---|---|---|
@@ -289,53 +349,61 @@ prior volume each extra parameter was allowed to roam over**.
 
 ```
   fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z
-    1     2    -65.0735       6.685      -3.785    -10.469     -75.543
-    2     3    -59.0136       8.987      -7.188    -16.176     -75.189
-    3     4    -43.9977       8.476     -11.545    -20.021     -64.019
-    4     5    -43.9104       6.174     -16.854    -23.028     -66.938
-    5     6    -43.8836       1.569     -23.333    -24.902     -68.786
+    1     2   -129.9308       1.386      -6.933     -8.319    -138.250
+    2     3   -101.5445       2.079     -11.885    -13.964    -115.509
+    3     4     34.5778       2.773     -17.834    -20.607      13.971
+    4     5     34.6257       3.466     -24.697    -28.163       6.463
+    5     6     34.6444       4.159     -32.598    -36.757      -2.112
 ```
 
 `ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
 left standing — the automatic penalty. Read across the order-3 row: the fit
-earned `-44.00` in likelihood and paid `-20.02` in Occam factor, for
-`ln Z = -64.02`. Order 5 earns almost the same likelihood (`-43.88`, better by
-0.11) but pays `-24.90`, and loses.
+earned `+34.58` in likelihood and paid `-20.61` in Occam factor, for
+`ln Z = +13.97`. Order 5 earns essentially the same likelihood (`+34.64`) but
+pays `-36.76`, and loses by a mile.
 
-### Why `ln Z` is negative
+With the shipped uniform `BOUNDS`, `ln V_prior` is just `k ln(2)`, so it rises
+by exactly `0.693` per added parameter — the `1.386 → 2.079 → 2.773 → …`
+column. That makes the Occam penalty about as legible as it ever gets: each
+coefficient you add costs a fixed slice of prior volume, and the data has to
+earn it back in likelihood.
 
-Every `ln Z` in the table is around −65, and that is neither a bug nor a bad
-result. Two independent things push it down, and neither carries any meaning
-about model quality.
+### What the size and sign of `ln Z` mean: nothing
+
+This table has `ln Z` of `+13.97` for order 3 and `-138.25` for order 1. Neither
+the magnitude nor the sign says anything about model quality. Two independent
+things set them.
 
 **1. `max logL` is the log of a probability *density* over 50 points.** Expand
 the Gaussian log-likelihood:
 
 ```
-ln L_max = -0.5 * chi2  -  0.5 * n * ln(2 pi sigma^2)
-         =    -13.92    -           30.08              =  -44.00
+ln L_max = -0.5 * chi2  +  n * ln( 1 / sqrt(2 pi sigma^2) )
+         =    -13.94    +           48.50                    =  +34.58
 ```
 
-The second term has nothing to do with fit quality — it is the normalisation
-every Gaussian carries. At `sigma = 0.728`, the peak density of one point is
-`1/sqrt(2 pi sigma^2) = 0.548` per unit `y`. That is less than 1, so its log is
-negative (−0.60), and there are 50 of them: −30.08 before a single residual is
-considered. The fit itself only contributes the −13.92.
+Only the first term is about fit quality. The second is the normalisation every
+Gaussian carries. At `sigma = 0.151`, one point's peak density is
+`1/sqrt(2 pi sigma^2) = 2.64` per unit `y` — greater than 1, so its log is
+*positive* (+0.97), and there are 50 of them: **+48.50 before a single residual
+is considered.**
 
-This is a *density*, so its size is a statement about units, not about
-plausibility. Measure `y` in units 100x smaller and `sigma` becomes 72.8, the
-per-point density becomes 0.0055, and `ln L_max` drops by another 230 — on
-identical data and an identical fit.
+The switch happens at `sigma = 1/sqrt(2 pi) = 0.399`. Below it the term is
+positive, above it negative. An earlier version of this example used
+`sigma = 0.728`, where the per-point density was `0.548` and the same term came
+to **−30.08** — same code, same physics, opposite sign, purely because the `y`
+values were bigger numbers. Measure your data in different units and every
+`ln Z` moves together.
 
 **2. `ln Occam` is the log of a fraction, so it can only subtract.** The data
 can only ever *shrink* the prior box: `V_post <= V_prior`, so
-`ln(V_post/V_prior) <= 0` always. Here that is −20.02, and it necessarily gets
+`ln(V_post/V_prior) <= 0` always. Here that is −20.61, and it necessarily gets
 more negative as you add parameters. An Occam factor is a penalty; a penalty
 that helped you would not be one.
 
-Together: `ln Z = -44.00 + (-20.02) = -64.02`. A positive `ln Z` would be no
-more encouraging — it would just mean your `y` values happened to be small
-numbers.
+Together: `ln Z = +34.58 + (-20.61) = +13.97`. A positive `ln Z` is no more
+encouraging than a negative one — it just means your `y` values happened to be
+small numbers.
 
 **Which is why only differences matter.** On its own `Z = P(D|M)` is a
 probability density over the data, carrying units of `y^-n`; change your data
@@ -345,8 +413,8 @@ whose logarithm is the difference `ln Z1 - ln Z2`. Every constant common to the
 models — units included — cancels there.
 
 So subtract two rows to compare them. Order 3 against order 5:
-`-64.019 - (-68.786) = 4.77`, i.e. odds of `e^4.77 = 118:1` in favour of the
-true order. The conventional reading of those differences (the Jeffreys scale):
+`13.971 - (-2.112) = 16.08`, i.e. odds of `e^16.08 = 1x10^7 : 1` in favour of
+the true order. The conventional reading of those differences (the Jeffreys scale):
 
 | `ln Z` difference | odds | reading |
 |---|---|---|
@@ -355,14 +423,15 @@ true order. The conventional reading of those differences (the Jeffreys scale):
 | 2.5 to 5 | up to 150:1 | strong |
 | above 5 | better than 150:1 | decisive |
 
-On that scale both order 4 (`2.92`) and order 5 (`4.77`) are strongly
+On that scale order 4 (`7.51`) and order 5 (`16.08`) are both decisively
 disfavoured against the true order 3. The evidence separates them far more
-sharply than BIC does — `d BIC = 3.7` for order 4, versus `2 x` the `ln Z` gap
-`= 5.8` — because it also charges orders 4 and 5 for the prior volume their
-extra coefficients were given.
+sharply than BIC does — `d BIC = 3.8` for order 4, versus `2 x` the `ln Z` gap
+`= 15.0` — because it also charges them for the prior volume their extra
+coefficients were handed. Widen those priors and the gap grows; narrow them and
+it shrinks. That is the point of the note below.
 
 **The catch, stated plainly.** `ln Occam` depends on the prior widths in
-`priors.py`. Widen the bound on a coefficient you know nothing about, and you
+`params.py`. Widen the bound on a coefficient you know nothing about, and you
 penalise that model more. This is not a defect — a model that could have
 predicted more things gets less credit for fitting the one thing you saw — but
 it does mean **your `ln Z` is only as defensible as your priors**. BIC and AIC
@@ -391,8 +460,8 @@ why `nwalkers` must exceed `ndim`, and why too few walkers mix badly.
 the number of steps.
 
 **flat prior** (uniform prior) — `π(θ)` is a nonzero constant inside a box and
-zero outside. All this playground uses. Written `(low, high)` per parameter in
-`priors.py`.
+zero outside. All this playground uses. Written as `BOUNDS` in `params.py`,
+keyed by the power of `x`.
 
 **posterior** — what the chain samples: `P(θ|D) ∝ L(θ) π(θ)`. With flat priors
 the posterior is just the likelihood, truncated at the prior box.
@@ -467,7 +536,7 @@ left standing. The evidence's automatic penalty for extra parameters: a
 parameter is charged for exactly as much as it let the model roam.
 
 **V_prior** — the flat prior volume, `Π (high_k - low_k)`. Set by you, in
-`priors.py`. **V_post** — the Gaussian posterior volume,
+`params.py`. **V_post** — the Gaussian posterior volume,
 `(2π)^(k/2) |Σ|^(1/2)`, measured from the chain's covariance `Σ`.
 
 **Laplace approximation** — approximating the posterior by a Gaussian at its
@@ -479,11 +548,11 @@ linear in its parameters, which the polynomial is. See section 6.
 | file | role |
 |---|---|
 | `model.py` | the polynomial, flat prior, Gaussian likelihood, posterior — defined once |
-| `function_generator.py` | makes the mock dataset and the starting `priors.py` |
-| `params.py` | your settings; no script ever writes to it |
-| `priors.py` | generated once, then yours to edit |
+| `function_generator.py` | makes the mock dataset; warns if a coefficient is outside its prior |
+| `params.py` | fit order, prior bounds, sampler and output settings — the only config file |
 | `run_mcmc.py` | sample, diagnose, plot, summarise |
 | `compare.py` | model comparison across fit orders |
+| `playground_mcmc.ipynb` | annotated end-to-end driver; runs the scripts by subprocess |
 
 ## Things to try
 
@@ -492,11 +561,11 @@ linear in its parameters, which the polynomial is. See section 6.
 - Push `noise_pct` to 50 and see whether BIC still finds the true order.
 - Set `n_steps = 200` and watch the `NOT CONVERGED` machinery fire.
 - Set `nwalkers = 2 * ndim` exactly (emcee's minimum) and compare `tau`.
-- Widen one prior bound by 10x, re-run that order with `--fresh`, and run
+- Widen one bound in `BOUNDS` by 10x, re-run that order with `--fresh`, and run
   `compare.py` again. `max logL`, `BIC`, `AIC` and `AICc` will not move at all.
   `ln Z` will drop by about `ln(10) = 2.3`. That single experiment is the whole
   difference between counting parameters and weighing them.
-- Turn on `fit_log_f` and add one entry to `priors.py`: the sampler asks whether
+- Turn on `fit_log_f` (its bound is `LOG_F_BOUNDS` in `params.py`): the sampler asks whether
   the error bars were underestimated. On data generated with honest errors it
   drives `log_f` to very negative values — and `tau` grows sharply, because the
   extra parameter is correlated with everything.
@@ -507,12 +576,14 @@ linear in its parameters, which the polynomial is. See section 6.
   microseconds; `multiprocessing` costs milliseconds per step in inter-process
   communication, so a pool would make these runs *slower*. Parallelise when the
   likelihood is expensive, not by reflex.
-- **Two safety checks.** A chain is refused if `data/data.csv` has changed since
-  it was made (so two different posteriors never get mixed in one file), or if
-  its shape no longer matches your settings. Both suggest `--fresh`.
+- **Three safety checks.** A chain is refused if `data/data.csv` has changed
+  since it was made (so two different posteriors never get mixed in one file),
+  or if its shape no longer matches your settings — both suggest `--fresh`.
+  Separately, `compare.py` warns when a posterior is pressed against a prior
+  edge, because a truncated Gaussian makes that row's `ln Z` unreliable.
 - **Runs are reproducible.** `params.seed` seeds both the walker
   initialisation and numpy's global random state, which is what emcee's moves
   actually draw from. Set it to `None` for a different chain every time.
 - **High orders are hard.** Raw powers of `x` are strongly correlated, so `tau`
-  climbs quickly with order: on the reference run it was ~35 at order 3 and ~95
-  at order 5. That is honest MCMC behaviour, not a bug.
+  climbs quickly with order: on the reference run it was 30 at order 1, 59 at
+  order 3 and 91 at order 5. That is honest MCMC behaviour, not a bug.
