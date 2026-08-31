@@ -288,12 +288,12 @@ prior volume each extra parameter was allowed to roam over**.
 **Table 2 — the evidence:**
 
 ```
-  fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z    d ln Z
-    1     2    -65.0735       6.685      -3.785    -10.469     -75.543   -11.524
-    2     3    -59.0136       8.987      -7.188    -16.176     -75.189   -11.170
-    3     4    -43.9977       8.476     -11.545    -20.021     -64.019     0.000
-    4     5    -43.9104       6.174     -16.854    -23.028     -66.938    -2.919
-    5     6    -43.8836       1.569     -23.333    -24.902     -68.786    -4.767
+  fit  ndim    max logL  ln V_prior   ln V_post   ln Occam        ln Z
+    1     2    -65.0735       6.685      -3.785    -10.469     -75.543
+    2     3    -59.0136       8.987      -7.188    -16.176     -75.189
+    3     4    -43.9977       8.476     -11.545    -20.021     -64.019
+    4     5    -43.9104       6.174     -16.854    -23.028     -66.938
+    5     6    -43.8836       1.569     -23.333    -24.902     -68.786
 ```
 
 `ln Occam = ln(V_post / V_prior)` is the fraction of the prior volume the data
@@ -302,31 +302,64 @@ earned `-44.00` in likelihood and paid `-20.02` in Occam factor, for
 `ln Z = -64.02`. Order 5 earns almost the same likelihood (`-43.88`, better by
 0.11) but pays `-24.90`, and loses.
 
-**Why `d ln Z` is exactly 0.000 for the best model.** It is the reference row,
-not a score. An absolute `ln Z` is not meaningful on its own — evidence enters
-every real decision as a *ratio*, the Bayes factor `Z1 / Z2`, whose logarithm is
-a *difference* `ln Z1 - ln Z2`. On its own `Z = P(D|M)` is a probability
-*density* over the data, so it carries the units of `y^-n` — change your data
-from metres to centimetres and every `ln Z` shifts by the same constant. That
-constant cancels in any difference, which is the only place evidence is ever
-used. So one row has to be
-the anchor, and `compare.py` anchors on the winner: every other row then reads
-directly as "how much worse than the best." Anchoring on order 1 instead would
-shift the whole column by +11.524 and change nothing about the ranking or any
-pairwise comparison.
+### Why `ln Z` is negative
 
-Judge differences, never absolute values. On `d ln Z`:
+Every `ln Z` in the table is around −65, and that is neither a bug nor a bad
+result. Two independent things push it down, and neither carries any meaning
+about model quality.
 
-| `d ln Z` | odds against | reading |
+**1. `max logL` is the log of a probability *density* over 50 points.** Expand
+the Gaussian log-likelihood:
+
+```
+ln L_max = -0.5 * chi2  -  0.5 * n * ln(2 pi sigma^2)
+         =    -13.92    -           30.08              =  -44.00
+```
+
+The second term has nothing to do with fit quality — it is the normalisation
+every Gaussian carries. At `sigma = 0.728`, the peak density of one point is
+`1/sqrt(2 pi sigma^2) = 0.548` per unit `y`. That is less than 1, so its log is
+negative (−0.60), and there are 50 of them: −30.08 before a single residual is
+considered. The fit itself only contributes the −13.92.
+
+This is a *density*, so its size is a statement about units, not about
+plausibility. Measure `y` in units 100x smaller and `sigma` becomes 72.8, the
+per-point density becomes 0.0055, and `ln L_max` drops by another 230 — on
+identical data and an identical fit.
+
+**2. `ln Occam` is the log of a fraction, so it can only subtract.** The data
+can only ever *shrink* the prior box: `V_post <= V_prior`, so
+`ln(V_post/V_prior) <= 0` always. Here that is −20.02, and it necessarily gets
+more negative as you add parameters. An Occam factor is a penalty; a penalty
+that helped you would not be one.
+
+Together: `ln Z = -44.00 + (-20.02) = -64.02`. A positive `ln Z` would be no
+more encouraging — it would just mean your `y` values happened to be small
+numbers.
+
+**Which is why only differences matter.** On its own `Z = P(D|M)` is a
+probability density over the data, carrying units of `y^-n`; change your data
+from metres to centimetres and every `ln Z` shifts by the same constant.
+Evidence enters a real decision only as a **Bayes factor**, the ratio `Z1/Z2`,
+whose logarithm is the difference `ln Z1 - ln Z2`. Every constant common to the
+models — units included — cancels there.
+
+So subtract two rows to compare them. Order 3 against order 5:
+`-64.019 - (-68.786) = 4.77`, i.e. odds of `e^4.77 = 118:1` in favour of the
+true order. The conventional reading of those differences (the Jeffreys scale):
+
+| `ln Z` difference | odds | reading |
 |---|---|---|
-| 0 to −1 | up to 2.7:1 | inconclusive |
-| −1 to −2.5 | up to 12:1 | weak |
-| −2.5 to −5 | up to 150:1 | strong |
-| below −5 | worse than 150:1 | decisive |
+| 0 to 1 | up to 2.7:1 | inconclusive |
+| 1 to 2.5 | up to 12:1 | weak |
+| 2.5 to 5 | up to 150:1 | strong |
+| above 5 | better than 150:1 | decisive |
 
-Here the evidence separates the orders far more sharply than BIC does
-(`d BIC = 3.7` for order 4 versus `2 x d ln Z = 5.8`), because it also charges
-orders 4 and 5 for the prior volume their extra coefficients were given.
+On that scale both order 4 (`2.92`) and order 5 (`4.77`) are strongly
+disfavoured against the true order 3. The evidence separates them far more
+sharply than BIC does — `d BIC = 3.7` for order 4, versus `2 x` the `ln Z` gap
+`= 5.8` — because it also charges orders 4 and 5 for the prior volume their
+extra coefficients were given.
 
 **The catch, stated plainly.** `ln Occam` depends on the prior widths in
 `priors.py`. Widen the bound on a coefficient you know nothing about, and you
@@ -422,8 +455,9 @@ call, so it is the one to quote here.
 likelihood averaged over the whole prior. Higher is better. The quantity BIC
 approximates.
 
-**Bayes factor** — the ratio `Z1 / Z2` between two models. `d ln Z` is its
-natural logarithm, which is why only *differences* in `ln Z` carry meaning.
+**Bayes factor** — the ratio `Z1 / Z2` between two models. Its natural log is
+the *difference* `ln Z1 - ln Z2`, which is why only differences between rows of
+the `ln Z` column carry meaning, never a single value or its sign.
 
 **Jeffreys scale** — the conventional reading of Bayes factor sizes, tabulated
 in section 6. A rule of thumb, not a law.

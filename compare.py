@@ -184,9 +184,6 @@ def rail_check(flat, bounds, frac=0.01):
 
 
 def render_tables(rows, truth, n_data, skipped):
-    have_z = [r for r in rows if r["ln_z"] is not None]
-    best_z = max((r["ln_z"] for r in have_z), default=None)
-
     W = 100
     L = ["=" * W,
          " MODEL COMPARISON -- all fits against the same dataset",
@@ -218,27 +215,28 @@ def render_tables(rows, truth, n_data, skipped):
     L.append(" [2] BAYESIAN EVIDENCE, LAPLACE APPROXIMATION   (highest ln Z wins)")
     L.append("-" * W)
     L.append(f" {'fit':>4} {'ndim':>5} {'max logL':>11} {'ln V_prior':>11} "
-             f"{'ln V_post':>11} {'ln Occam':>10} {'ln Z':>11} {'d ln Z':>9}")
+             f"{'ln V_post':>11} {'ln Occam':>10} {'ln Z':>11}")
     for r in rows:
         if r["ln_z"] is None:
             L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['max_logl']:>11.4f} "
-                     f"{'n/a':>11} {'n/a':>11} {'n/a':>10} {'n/a':>11} {'n/a':>9}")
+                     f"{'n/a':>11} {'n/a':>11} {'n/a':>10} {'n/a':>11}")
             continue
         L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['max_logl']:>11.4f} "
                  f"{r['ln_prior_vol']:>11.3f} {r['ln_post_vol']:>11.3f} "
-                 f"{r['ln_occam']:>10.3f} {r['ln_z']:>11.3f} "
-                 f"{r['ln_z'] - best_z:>9.3f}")
+                 f"{r['ln_occam']:>10.3f} {r['ln_z']:>11.3f}")
     L.append("")
     L.append(" ln Z = max logL + ln Occam,  where ln Occam = ln(V_post / V_prior) is the")
     L.append(" fraction of the prior volume the data left standing -- the automatic penalty")
     L.append(" for each parameter you added.")
     L.append("")
-    L.append(" d ln Z is each row measured against the BEST row, so the best model is 0 by")
-    L.append(" construction: it is the reference, not a score.  Only differences in ln Z")
-    L.append(" mean anything (a Bayes factor is a ratio Z1/Z2), so one row must be the")
-    L.append(" anchor.  Reading the others:")
-    L.append("    0 to -1  inconclusive     -1 to -2.5  weak against     -2.5 to -5  strong")
-    L.append("   below -5  decisive.  (d ln Z = -2.3 means 10:1 odds against.)")
+    L.append(" ln Z is always negative here, for two separate reasons: max logL is the log")
+    L.append(" of a probability DENSITY over n data points (about -0.60 per point at this")
+    L.append(" sigma), and ln Occam is the log of a fraction, so it can only subtract.")
+    L.append(" Neither sign is meaningful -- Z has units of y^-n, so rescaling the data")
+    L.append(" shifts every ln Z by the same constant.  Compare ROWS, never the sign:")
+    L.append(" subtract two ln Z values to get the log Bayes factor between those models.")
+    L.append("    0 to 1  inconclusive     1 to 2.5  weak     2.5 to 5  strong")
+    L.append("   above 5  decisive.  (a difference of 2.3 means 10:1 odds.)")
     L.append("")
     L.append(" NOTE: ln Occam depends on the prior widths in priors.py.  Widening a prior")
     L.append(" you have no information about penalises that model more.  That is the method")
