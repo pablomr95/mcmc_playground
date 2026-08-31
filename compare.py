@@ -3,7 +3,7 @@
 
     python compare.py
 
-Scans Results/chain_fit*.h5, and for each chain that was run against the
+Scans results/chain_fit*.h5, and for each chain that was run against the
 CURRENT data/data.csv reports:
 
   * goodness of fit      -- max log-likelihood, chi2/dof
@@ -17,8 +17,8 @@ See the "Reading the results" section of README.md for what the numbers mean
 and why the evidence is approximated rather than computed exactly.
 
 Outputs:
-    Results/comparison.txt
-    Results/comparison.png
+    results/comparison.txt
+    results/comparison.png
 """
 
 import glob

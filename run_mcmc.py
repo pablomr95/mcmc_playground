@@ -10,11 +10,11 @@ coefficients cannot leak into the inference.  The fit order is whatever
 params.py says and is free to disagree with the truth -- that is the point.
 
 Outputs, suffixed by the FIT order N:
-    Results/chain_fitN.h5        full backend, resumable
-    Results/trace_fitN.png
-    Results/corner_fitN.png
-    Results/posterior_fitN.png
-    Results/summary_fitN.txt
+    results/chain_fitN.h5        full backend, resumable
+    results/trace_fitN.png
+    results/corner_fitN.png
+    results/posterior_fitN.png
+    results/summary_fitN.txt
 """
 
 import argparse

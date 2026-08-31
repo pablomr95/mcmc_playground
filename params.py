@@ -28,6 +28,6 @@ burn_in = None
 thin = None
 
 # --- output ---------------------------------------------------------------
-results_dir = "Results"
+results_dir = "results"
 checkpoint_every = 500   # steps between progress / running-tau reports
 n_posterior_draws = 100  # posterior curves drawn on the fit plot

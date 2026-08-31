@@ -13,7 +13,7 @@ Writes
     data/truth_curve.csv   dense noiseless (x, y) of the true polynomial
     data/truth.json        true order, coefficients, metadata  (NOT read by the sampler)
     priors.py              flat prior bounds at the TRUE order, for you to edit
-    Results/mock_data.png  visual check of what you just made
+    results/mock_data.png  visual check of what you just made
 """
 
 import argparse

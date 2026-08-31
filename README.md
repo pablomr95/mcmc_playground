@@ -79,7 +79,7 @@ This writes:
 | `data/truth_curve.csv` | 500 noiseless points of the true curve, for drawing |
 | `data/truth.json` | true order and coefficients — read by `compare.py`, never by the sampler |
 | `priors.py` | flat prior bounds at the true order, **for you to edit** |
-| `Results/mock_data.png` | look at it before you fit anything |
+| `results/mock_data.png` | look at it before you fit anything |
 
 ---
 
@@ -120,11 +120,11 @@ Outputs, suffixed by the *fit* order:
 
 | file | what it shows |
 |---|---|
-| `Results/trace_fitN.png` | every walker per parameter, burn-in marked |
-| `Results/corner_fitN.png` | the posterior, with 16/50/84 quantiles |
-| `Results/posterior_fitN.png` | data, true curve, max-L fit, median fit, 100 posterior draws |
-| `Results/summary_fitN.txt` | tau per parameter, convergence verdict, best fit, BIC/AIC |
-| `Results/chain_fitN.h5` | the full chain, resumable |
+| `results/trace_fitN.png` | every walker per parameter, burn-in marked |
+| `results/corner_fitN.png` | the posterior, with 16/50/84 quantiles |
+| `results/posterior_fitN.png` | data, true curve, max-L fit, median fit, 100 posterior draws |
+| `results/summary_fitN.txt` | tau per parameter, convergence verdict, best fit, BIC/AIC |
+| `results/chain_fitN.h5` | the full chain, resumable |
 
 There are **no truth lines on the corner or trace plots**. When the fit order
 differs from the true order the parameters have no true counterparts, so truth
