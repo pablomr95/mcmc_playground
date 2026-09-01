@@ -179,7 +179,7 @@ Outputs, suffixed by the *fit* order:
 | `results/trace_fitN.png` | every walker per parameter, burn-in marked |
 | `results/corner_fitN.png` | the posterior, with 16/50/84 quantiles |
 | `results/posterior_fitN.png` | data, true curve, max-L fit, median fit, 100 posterior draws |
-| `results/summary_fitN.txt` | tau per parameter, convergence verdict, best fit, BIC/AIC |
+| `results/summary_fitN.txt` | tau per parameter, convergence verdict, best fit, chi2 |
 | `results/chain_fitN.h5` | the full chain, resumable |
 
 There are **no truth lines on the corner or trace plots**. When the fit order
@@ -240,15 +240,15 @@ statistic makes that acceptable.
 This is the part where **the number of parameters has to be paid for**, and
 `compare.py` gives you two independent ways of charging for it.
 
-**Table 1 — information criteria.** These *count* parameters:
+**Table 1 — fit quality.**
 
 ```
-  fit  ndim    steps   conv    max logL  chi2/dof        BIC        AIC       AICc
-    1     2     6000    yes    -77.1107     4.389    162.045    158.221    158.477
-    2     3     6000    yes    -66.7375     4.041    145.211    139.475    139.997
-    3     4     6000    yes      4.4939     1.032      6.660     -0.988     -0.099
-    4     5     6000    yes      4.5175     1.054     10.525      0.965      2.329
-    5     6     6000    yes      4.4125     1.083     14.647      3.175      5.128
+  fit  ndim    steps   conv    max logL  chi2/dof
+    1     2     6000    yes    -77.1107     4.389
+    2     3     6000    yes    -66.7375     4.041
+    3     4     6000    yes      4.4939     1.032
+    4     5     6000    yes      4.5175     1.054
+    5     6     6000    yes      4.4125     1.083
 ```
 
 The *true* max log-likelihood cannot get worse as `ndim` grows, because an
@@ -259,7 +259,9 @@ true maximum, so at high `ndim` it can wobble by a few hundredths — the peak i
 harder to hit in six dimensions than in four. Differences that small mean
 nothing.)
 
-The criteria each add a penalty:
+**This playground computes no information criteria.** You would normally reach
+for one here, so it is worth naming what is being left out and why — **lower is
+better** for all three:
 
 | | formula | charges per parameter | targets |
 |---|---|---|---|
@@ -267,10 +269,14 @@ The criteria each add a penalty:
 | AIC | `2k - 2 lnL` | 2 | out-of-sample prediction |
 | AICc | `AIC + 2k(k+1)/(n-k-1)` | 2, plus a small-sample correction | prediction, when `n` is not >> `k` |
 
-AIC is the most permissive and drifts toward larger models as `n` grows. AICc
-is the one to quote at `n = 50`: the correction is ~2 units at `k = 6`, not
-negligible. All three charge a *fixed* price per parameter regardless of
-whether the data says anything about it.
+Every one of them charges a **fixed** price per parameter, regardless of whether
+the data says anything about that parameter. Table 2 does the opposite: it
+charges each parameter exactly as much as it let the model roam. Printing both
+side by side invites reading them as variants of one answer, when they are
+answering different questions — so this repo reports only the evidence.
+
+They are easy to add back if you want them: `k` is `ndim`, `n` is the number of
+data points, and `lnL` is the `max logL` column above.
 
 ### The Bayesian evidence, and why table 2 approximates it
 
@@ -340,10 +346,11 @@ It stops being exact in two cases, both of which the playground can produce:
   prior edge, the Gaussian is clipped, `Σ` is understated, and `ln Z` is not
   trustworthy. Widen the bound and re-run — you will see the warning.
 
-**How it relates to BIC.** They are the same calculation. Take the Laplace
-result, assume `n` is large so that `ln|Σ| -> -k ln(n)`, and then discard the
-prior term entirely, and you get `-2 ln Z ~= k ln(n) - 2 ln L_max = BIC`. So BIC
-is a prior-free, large-`n` shortcut to the evidence. That is why the two usually
+**How it relates to BIC.** They are the same calculation — which is the real
+reason this repo reports only one of them. Take the Laplace result, assume `n`
+is large so that `ln|Σ| -> -k ln(n)`, and then discard the prior term entirely,
+and you get `-2 ln Z ~= k ln(n) - 2 ln L_max = BIC`. So BIC is a prior-free,
+large-`n` shortcut to the evidence. That is why the two usually
 agree on the ranking — and it names precisely what BIC throws away: **how much
 prior volume each extra parameter was allowed to roam over**.
 
@@ -429,9 +436,9 @@ the true order. The conventional reading of those differences (the Jeffreys scal
 
 On that scale order 4 (`7.26`) and order 5 (`15.55`) are both decisively
 disfavoured against the true order 3. The evidence separates them far more
-sharply than BIC does — `d BIC = 3.9` for order 4, versus `2 x` the `ln Z` gap
-`= 14.5` — because it also charges them for the prior volume their extra
-coefficients were handed. Widen those priors and the gap grows; narrow them and
+sharply than a parameter-counting penalty would: BIC would charge order 4 a flat
+`ln(50) = 3.9` for its extra coefficient, where the evidence charges `7.3`,
+because it also accounts for how much prior volume that coefficient was handed. Widen those priors and the gap grows; narrow them and
 it shrinks. That is the point of the note below.
 
 **The catch, stated plainly.** `ln Occam` depends on the prior widths in
@@ -446,7 +453,9 @@ bound is arbitrary, say so, and check whether the ranking survives changing it.
 
 ## Glossary
 
-Terms and abbreviations used in the outputs, in the order you meet them.
+Terms and abbreviations used in the outputs and in section 6, in the order you
+meet them. BIC, AIC and AICc are defined for reference — this repo does not
+compute them.
 
 ### Sampling
 
@@ -510,7 +519,7 @@ residuals are the size the error bars claim. Much greater: underfitting. Much
 less: fitting noise, or overstated errors.
 
 **BIC** — *Bayesian Information Criterion*, `k ln(n) - 2 ln L_max`. Lower is
-better. Despite the name it is not fully Bayesian: it is a large-`n` limit of
+better. Not computed by this repo; see section 6 for why. Despite the name it is not fully Bayesian: it is a large-`n` limit of
 the evidence with the prior thrown away. Penalty per parameter is `ln(n)`,
 which grows with the size of the dataset.
 
@@ -566,7 +575,7 @@ linear in its parameters, which the polynomial is. See section 6.
 - Set `n_steps = 200` and watch the `NOT CONVERGED` machinery fire.
 - Set `nwalkers = 2 * ndim` exactly (emcee's minimum) and compare `tau`.
 - Widen one bound in `BOUNDS` by 10x, re-run that order with `--fresh`, and run
-  `compare.py` again. `max logL`, `BIC`, `AIC` and `AICc` will not move at all.
+  `compare.py` again. `max logL` and `chi2/dof` will not move at all.
   `ln Z` will drop by about `ln(10) = 2.3`. That single experiment is the whole
   difference between counting parameters and weighing them.
 - Turn on `fit_log_f` (its bound is `LOG_F_BOUNDS` in `params.py`): the sampler asks whether

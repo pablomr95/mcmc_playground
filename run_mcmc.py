@@ -319,8 +319,6 @@ def write_summary(fit_order, ndim, nwalkers, n_total, labels, tau, tau_ok,
     resid = (y - poly_model(best, x, params.fit_log_f)) / yerr
     chi2 = float(np.sum(resid ** 2))
     dof = max(1, n_data - ndim)
-    bic = ndim * np.log(n_data) - 2.0 * max_logl
-    aic = 2.0 * ndim - 2.0 * max_logl
 
     L = []
     L.append("=" * 68)
@@ -359,8 +357,6 @@ def write_summary(fit_order, ndim, nwalkers, n_total, labels, tau, tau_ok,
     L.append("-" * 68)
     L.append(f" max log-likelihood : {max_logl:.6g}")
     L.append(f" chi2               : {chi2:.6g}   (reduced: {chi2 / dof:.4g}, dof {dof})")
-    L.append(f" BIC                : {bic:.6g}")
-    L.append(f" AIC                : {aic:.6g}")
     L.append("")
     L.append(f" {'param':>8}  {'max-L':>14}  {'median':>14}  {'-1sigma':>12}  {'+1sigma':>12}")
     for i, lab in enumerate(labels):

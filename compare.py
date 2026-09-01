@@ -6,10 +6,13 @@
 Scans results/chain_fit*.h5, and for each chain that was run against the
 CURRENT data/data.csv reports:
 
-  * goodness of fit      -- max log-likelihood, chi2/dof
-  * information criteria -- BIC, AIC, AICc  (these COUNT parameters)
-  * Bayesian evidence    -- ln Z via the Laplace approximation, with the
-                            Occam factor broken out  (this WEIGHS them)
+  * goodness of fit   -- max log-likelihood, chi2/dof
+  * Bayesian evidence -- ln Z via the Laplace approximation, with the Occam
+                         factor broken out
+
+This playground deliberately reports no information criteria.  BIC, AIC and AICc
+COUNT parameters at a fixed price each; the evidence WEIGHS them, charging each
+one exactly as much as it let the model roam.  See README section 6.
 
 and overlays every median fit on the data next to the true curve.
 
@@ -117,17 +120,12 @@ def summarize_chain(path, x, y, yerr, data_id):
     n_data = len(x)
 
     chi2 = float(np.sum(((y - poly_model(best, x, fit_log_f)) / yerr) ** 2))
-    aic = 2.0 * ndim - 2.0 * max_logl
-    dof_c = n_data - ndim - 1
-    aicc = aic + (2.0 * ndim * (ndim + 1)) / dof_c if dof_c > 0 else float("inf")
 
     row = {
         "fit_order": fit_order, "fit_log_f": fit_log_f,
         "ndim": ndim, "steps": n_total, "converged": converged,
         "max_logl": max_logl,
         "chi2_red": chi2 / max(1, n_data - ndim),
-        "bic": ndim * np.log(n_data) - 2 * max_logl,
-        "aic": aic, "aicc": aicc,
         "median": np.median(flat, axis=0),
         "railed": None,
     }
@@ -195,24 +193,21 @@ def render_tables(rows, truth, n_data, skipped):
                  f"({truth['noise_pct']:g}% of RMS)")
     L.append("")
 
-    L.append(" [1] FIT QUALITY AND INFORMATION CRITERIA   (lowest BIC / AIC / AICc wins)")
+    L.append(" [1] FIT QUALITY")
     L.append("-" * W)
     L.append(f" {'fit':>4} {'ndim':>5} {'steps':>8} {'conv':>6} {'max logL':>11} "
-             f"{'chi2/dof':>9} {'BIC':>10} {'AIC':>10} {'AICc':>10}")
+             f"{'chi2/dof':>9}")
     for r in rows:
         L.append(f" {r['fit_order']:>4} {r['ndim']:>5} {r['steps']:>8} "
                  f"{('yes' if r['converged'] else 'NO'):>6} {r['max_logl']:>11.4f} "
-                 f"{r['chi2_red']:>9.3f} {r['bic']:>10.3f} {r['aic']:>10.3f} "
-                 f"{r['aicc']:>10.3f}")
+                 f"{r['chi2_red']:>9.3f}")
     L.append("")
     L.append(" The TRUE max logL cannot get worse as ndim grows -- a higher-order polynomial")
     L.append(" contains every lower one -- so likelihood alone cannot choose a model.  (What")
     L.append(" is printed is the best SAMPLE found, which can wobble by a few hundredths at")
     L.append(" high ndim, where the peak is harder to hit.)")
-    L.append(" BIC = k*ln(n) - 2*logL charges ln(n) per parameter; AIC = 2k - 2*logL")
-    L.append(" charges 2 and targets prediction rather than truth; AICc adds the small-sample")
-    L.append(f" correction 2k(k+1)/(n-k-1), which matters at n = {n_data}.")
-    L.append(" chi2/dof near 1 means the residuals match the quoted error bars.")
+    L.append(" chi2/dof near 1 means the residuals match the quoted error bars; well above")
+    L.append(" means the model cannot reach the data, well below means it is fitting noise.")
     L.append("")
 
     L.append(" [2] BAYESIAN EVIDENCE, LAPLACE APPROXIMATION   (highest ln Z wins)")
@@ -288,7 +283,7 @@ def plot_overlay(x, y, yerr, rows, truth):
     for i, r in enumerate(rows):
         tag = f"fit order {r['fit_order']}"
         tag += f" (ln Z {r['ln_z']:.1f})" if r["ln_z"] is not None \
-            else f" (BIC {r['bic']:.1f})"
+            else f" (max logL {r['max_logl']:.1f})"
         ax.plot(x_curve, poly_model(r["median"], x_curve, r["fit_log_f"]),
                 lw=1.8, ls="--", color=f"C{i % 9}", label=tag)
     ax.errorbar(x, y, yerr=yerr, fmt="o", ms=4, capsize=2, color="0.3",
