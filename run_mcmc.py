@@ -42,6 +42,14 @@ from model import log_probability, log_likelihood, poly_model
 # iteration, so nothing can be lost between reports.
 PROGRESS_EVERY = 500
 
+# From the same Dark2 palette compare.py uses.  On the posterior-predictive plot
+# the two fit curves nearly coincide, so they take the pair with the largest hue
+# separation available (pink 328 deg vs teal 168 deg); the draws take purple,
+# far from both, and are so transparent they read as a neutral haze.
+DRAWS_COLOR = "#7570b3"   # purple
+MAXL_COLOR = "#e7298a"    # pink
+MEDIAN_COLOR = "#1b9e77"  # teal
+
 DATA_PATH = os.path.join("data", "data.csv")
 CURVE_PATH = os.path.join("data", "truth_curve.csv")
 
@@ -290,15 +298,19 @@ def plot_posterior(x, y, yerr, x_curve, y_truth, flat, best, median,
                      replace=False)
     for j, i in enumerate(idx):
         ax.plot(x_curve, poly_model(flat[i], x_curve, params.fit_log_f),
-                color="C0", alpha=0.06, lw=1,
+                color=DRAWS_COLOR, alpha=0.07, lw=1,
                 label=f"{len(idx)} posterior draws" if j == 0 else None)
 
     if y_truth is not None:
-        ax.plot(x_curve, y_truth, "k-", lw=2, label="true curve")
-    ax.plot(x_curve, poly_model(median, x_curve, params.fit_log_f),
-            "C1--", lw=2, label="median fit")
+        ax.plot(x_curve, y_truth, "k-", lw=2.4, zorder=2, label="true curve")
+    # Max-likelihood solid underneath, median dashed on top in a contrasting
+    # colour: the two curves nearly coincide, so the one drawn second wins
+    # unless it is dashed -- the gaps let the solid line show through.
     ax.plot(x_curve, poly_model(best, x_curve, params.fit_log_f),
-            "C3-", lw=1.8, label="max-likelihood fit")
+            color=MAXL_COLOR, ls="-", lw=2.4, zorder=3, label="max-likelihood fit")
+    ax.plot(x_curve, poly_model(median, x_curve, params.fit_log_f),
+            color=MEDIAN_COLOR, ls=(0, (6, 4)), lw=2.2, zorder=4,
+            label="median fit")
     ax.errorbar(x, y, yerr=yerr, fmt="o", ms=4, capsize=2, color="0.25",
                 alpha=0.9, zorder=5, label="mock data")
 

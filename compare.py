@@ -40,6 +40,9 @@ import h5py
 import params
 from model import log_likelihood, poly_model
 
+# Qualitative palette (ColorBrewer Dark2), one colour per fit order.
+PALETTE = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e"]
+
 DATA_PATH = os.path.join("data", "data.csv")
 CURVE_PATH = os.path.join("data", "truth_curve.csv")
 TRUTH_PATH = os.path.join("data", "truth.json")
@@ -285,7 +288,7 @@ def plot_overlay(x, y, yerr, rows, truth):
         tag += f" (ln Z {r['ln_z']:.1f})" if r["ln_z"] is not None \
             else f" (max logL {r['max_logl']:.1f})"
         ax.plot(x_curve, poly_model(r["median"], x_curve, r["fit_log_f"]),
-                lw=1.8, ls="--", color=f"C{i % 9}", label=tag)
+                lw=1.8, ls="--", color=PALETTE[i % len(PALETTE)], label=tag)
     ax.errorbar(x, y, yerr=yerr, fmt="o", ms=4, capsize=2, color="0.3",
                 alpha=0.85, zorder=5, label="mock data")
     ax.set_xlim(x_curve.min(), x_curve.max())
